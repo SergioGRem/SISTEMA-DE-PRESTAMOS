@@ -1,5 +1,7 @@
 # Sistema de Préstamos Personales – Costa Norte
 
+Para la demo local actual consulta [el manual de tesorería, caja y pruebas](MANUAL_COSTA_NORTE.md) y [la guía Android](GUIA_DEMO.md). La guía local tiene prioridad sobre los ejemplos antiguos de instalación.
+
 Sistema web de gestión de préstamos personales para 5 agencias (**Chimbote, Trujillo, Chiclayo, Tumbes y Piura**), construido con **Python + Django**.
 
 ## Cómo ejecutar el sistema
@@ -33,7 +35,7 @@ Abre en el navegador: http://127.0.0.1:8000/
 - **Lista inicial:** muestra únicamente préstamos de la sucursal del usuario logueado que están vigentes en el mes actual más todos los morosos. Los **pagados**, **judiciales** y de **otras sucursales** están ocultos salvo búsqueda o filtro explícito.
 - **Colores:** 🔴 Rojo (moroso), 🟡 Amarillo (vence hoy), 🟢 Verde (vence esta semana), ⚫ Negro (pagado).
 - El ejemplo usa TEA de 30 % y método francés. Los nuevos préstamos mensuales vencen por mes calendario y se conservan los cronogramas históricos.
-- **Cronograma y contrato:** el préstamo nace pendiente con aceptación de TyC; el cronograma recién existe cuando el **gerente de la agencia firma** el contrato (PDF con nombre de la empresa y firma del gerente).
+- **Cronograma y contrato.** Tras la aceptación, otro responsable firma y archiva el PDF suscrito. El cajero confirma la entrega desde la caja abierta y se genera el cronograma.
 - Un titular puede tener varios préstamos. Los pendientes, activos y judiciales ocupan su importe original dentro del límite global de S/ 10 000. La cancelación libera el importe y la anulación del pago final lo vuelve a ocupar.
 - La mora académica del 1 % diario se suspende desde el día siguiente al abono vencido hasta fin de mes y se reanuda sobre el saldo pendiente. No usar esta tasa para créditos reales.
 - **Pagos y comprobante:** Efectivo (con cálculo de vuelto), **Yape con QR** de la empresa y Transferencia bancaria (con validación de N° de operación único) + ticket PDF imprimible con QR y envío por WhatsApp.
@@ -46,7 +48,7 @@ Abre en el navegador: http://127.0.0.1:8000/
   - **Arqueo / Cierre de Caja Diario** (`/caja/` + PDF A4 firmable) desglosado por Efectivo, Yape y Transferencia y por cada cajero.
   - **Verificación pública por QR** (`/verificar/<token>/`) firmada criptográficamente en cada ticket de 80mm.
 - **Fase 2 – Ventanilla Ágil y Gerencia:**
-  - Validación instantánea de DNI y cálculo informativo de cuota en vivo al registrar préstamo (sin crear cronograma en BD hasta la firma del gerente).
+  - Validación de DNI y cálculo informativo de cuota al registrar el préstamo. El cronograma se crea al confirmar el desembolso.
   - **Panel Gerencial** (`/gerencia/`) con KPIs de capital colocado, saldo, mora, recaudación y tasa de morosidad por agencia.
   - **Gestión de Personal** (`/usuarios/`) para que el Administrador gestione gerentes y cajeros de las 5 sedes sin entrar al panel técnico.
 - **Fase 3 – Seguridad y Auditoría:**

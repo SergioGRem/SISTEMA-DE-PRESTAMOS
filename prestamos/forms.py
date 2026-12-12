@@ -88,7 +88,7 @@ class ClienteForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Cliente
         fields = ['dni', 'razon_social', 'dni_representante', 'nombres', 'apellido_paterno', 'apellido_materno', 'fecha_nacimiento',
-                  'celular', 'email', 'direccion', 'agencia']
+                  'celular', 'email', 'direccion', 'agencia', 'actividad', 'ingresos', 'gastos', 'origen_ingresos', 'poderes']
         widgets = {
             'fecha_nacimiento': forms.DateInput(attrs={'type': 'date'}, format='%Y-%m-%d'),
             'dni': forms.TextInput(attrs={'inputmode': 'numeric', 'maxlength': 11, 'pattern': r'(?:\d{8}|\d{11})', 'placeholder': 'DNI o RUC'}),
@@ -185,7 +185,9 @@ class ClienteForm(BootstrapMixin, forms.ModelForm):
             edad = calcular_edad(nac, ref)
             if edad < self.config.edad_minima:
                 raise forms.ValidationError(f'El cliente debe ser mayor de {self.config.edad_minima} años.')
-            if edad > self.config.edad_maxima:
+            dni = self.cleaned_data.get('dni', '')
+            empresa = len(dni) == 11 and dni.startswith('20')
+            if not empresa and edad > self.config.edad_maxima:
                 raise forms.ValidationError(f'La edad máxima permitida es {self.config.edad_maxima} años.')
         return nac
 
@@ -282,7 +284,7 @@ class PrestamoForm(BootstrapMixin, forms.Form):
         cliente = getattr(self, 'cliente', None)
         if cliente and data.get('monto') and data['monto'] > cliente.cupo_disponible:
             self.add_error('monto', f'Cupo disponible: S/ {cliente.cupo_disponible:,.2f}.')
-        if cliente and plazo and not self.config.modo_pruebas:
+        if cliente and not cliente.empresa and plazo and not self.config.modo_pruebas:
             edad_actual = calcular_edad(cliente.fecha_nacimiento, hoy(self.config))
             edad_al_vencimiento = edad_actual + (plazo / 12.0)
             if edad_actual < self.config.edad_minima:
@@ -297,6 +299,7 @@ class PrestamoForm(BootstrapMixin, forms.Form):
 
 
 class PagoForm(BootstrapMixin, forms.Form):
+    prepago = forms.BooleanField(required=False, label='Prepago a capital con reducción de plazo')
     aviso_android = forms.IntegerField(required=False, min_value=1)
     monto = forms.DecimalField(label='Monto a pagar (S/)', max_digits=12, decimal_places=2,
                                min_value=Decimal('0.01'))

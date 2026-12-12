@@ -1,0 +1,70 @@
+{% extends 'prestamos/base.html' %}
+{% load formato %}
+{% block titulo %}Tesorería y remesas{% endblock %}
+{% block contenido %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <div><h3 class="fw-bold mb-1">Tesorería y remesas</h3>
+  <div class="text-muted">Efectivo disponible · {{ fecha_sistema|date:"d/m/Y" }} · {{ user.agencia|default:"Administración general" }}</div></div>
+  <a href="{% url 'caja_diaria' %}" class="btn btn-outline-primary">Caja diaria</a>
+</div>
+<p class="alert alert-info">Registro interno. El envío descuenta el importe en origen. Confirma la recepción solo después de contar el dinero. Esta pantalla no realiza transferencias bancarias.</p>
+<div class="row g-2 mb-4">
+{% for nombre,monto in cuentas %}
+<div class="col-6 col-lg"><div class="card p-3 h-100"><small class="text-muted">{{ nombre }}</small><strong class="fs-5">{{ monto|soles }}</strong></div></div>
+{% endfor %}
+<div class="col-6 col-lg"><div class="card p-3 h-100 bg-dark text-white"><small>En tránsito</small><strong class="fs-5">{{ transito|soles }}</strong></div></div>
+</div>
+{% if cuentas %}
+<div class="row g-3 mb-4">
+{% if user.es_admin %}
+<div class="col-lg-6"><form method="post" class="card p-3 h-100">{% csrf_token %}
+  <h5>Ingreso de capital central</h5>
+  <input type="hidden" name="tipo" value="CAPITAL">
+  <p class="text-muted">Registra solo fondos nuevos con procedencia documentada.</p>
+  {% include 'prestamos/_orden.html' with boton='Registrar capital' %}
+</form></div>
+{% else %}
+<div class="col-lg-6"><form method="post" class="card p-3 h-100">{% csrf_token %}
+  <h5>Entregar fondo inicial</h5>
+  <input type="hidden" name="tipo" value="CAJA">
+  <label>Cajero responsable<select name="cajero" class="form-select" required><option value="">Seleccionar cajero</option>
+    {% for c in cajeros %}<option value="{{ c.pk }}">{{ c }}</option>{% endfor %}</select></label>
+  {% include 'prestamos/_orden.html' with boton='Enviar a caja' %}
+</form></div>
+{% endif %}
+<div class="col-lg-6"><form method="post" class="card p-3 h-100">{% csrf_token %}
+  <h5>Enviar remesa</h5>
+  <input type="hidden" name="tipo" value="ENVIO">
+  <label>Destino<select name="destino" class="form-select" {% if user.es_admin %}required{% endif %}>
+    {% if user.es_admin %}<option value="">Seleccionar sede</option>{% else %}<option value="">Tesorería central</option>{% endif %}
+    {% for a in sedes %}<option value="{{ a.pk }}">{{ a }}</option>{% endfor %}</select></label>
+  {% include 'prestamos/_orden.html' with boton='Enviar remesa' %}
+</form></div>
+</div>
+{% endif %}
+<h5>En tránsito</h5>
+{% for r in pendientes %}
+<div class="card p-3 mb-2"><div class="d-flex flex-wrap align-items-center gap-3">
+  <strong>{{ r.referencia }}</strong><span>{{ r.origen|default:'Central' }} → {{ r.cajero|default:r.destino|default:'Central' }}</span>
+  <span>{{ r.fecha|date:'d/m/Y' }} · {{ r.emisor }} · {{ r.motivo }}</span><strong class="ms-auto">{{ r.monto|soles }}</strong>
+  {% if r.puede_recibir %}
+  <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ r.pk }}">
+  <button class="btn btn-success" name="accion" value="recibir">{% if r.cajero_id %}Recibir y abrir caja{% else %}Confirmar recepción{% endif %}</button>
+  <button class="btn btn-outline-danger" name="accion" value="devolver">Devolver al origen</button></form>
+  {% else %}<span class="badge bg-warning text-dark">Pendiente de recepción</span>{% endif %}
+</div></div>
+{% empty %}<p class="text-muted">No hay fondos en tránsito.</p>{% endfor %}
+<div class="card mt-4 p-3"><h5>Historial de remesas y capital</h5>
+<div class="table-responsive"><table class="table align-middle">
+<thead><tr><th>Fecha</th><th>Referencia</th><th>Origen → destino</th><th>Motivo</th><th>Entrega</th><th>Recepción</th><th>Estado</th><th class="text-end">Importe</th></tr></thead>
+<tbody>{% for r in historial %}
+<tr><td>{{ r.fecha|date:'d/m/Y' }}</td><td>{{ r.referencia }}</td>
+<td>{% if r.tipo == 'CAPITAL' %}Capital → Central{% else %}{{ r.origen|default:'Central' }} → {{ r.cajero|default:r.destino|default:'Central' }}{% endif %}</td>
+<td>{{ r.motivo }}</td><td>{{ r.emisor }}<br>{{ r.creado|date:'d/m H:i' }}</td>
+<td>{{ r.receptor|default:'—' }}<br>{{ r.confirmado|date:'d/m H:i' }}</td>
+<td>{{ r.get_estado_display }}</td><td class="text-end">{{ r.monto|soles }}</td></tr>
+{% empty %}<tr><td colspan="8">Aún no hay movimientos confirmados.</td></tr>{% endfor %}</tbody></table></div>
+<div>{% if historial.has_previous %}<a href="?page={{ historial.previous_page_number }}">Anterior</a>{% endif %}
+{% if historial.has_next %}<a href="?page={{ historial.next_page_number }}">Siguiente</a>{% endif %}</div>
+</div>
+{% endblock %}

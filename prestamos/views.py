@@ -13,12 +13,13 @@ from django.core.exceptions import ValidationError
 from django.core.paginator import Paginator
 from django.db import connection
 from django.db.models import Count, Q, Sum
-from django.http import HttpResponse, JsonResponse
+from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
 
 from . import servicios as sv
+from . import finanzas
 from .auditoria import obtener_ip, registrar_evento
 from .forms import (BuscarForm, ClienteForm, ConfiguracionEmpresaForm, FirmaForm, ModoPruebasForm,
                     documento_canonico, MotivoForm, PagoForm, PrestamoForm, UsuarioSedeForm)
@@ -28,6 +29,11 @@ from .pdf import pdf_cierre_caja, pdf_comprobante, pdf_contrato, pdf_cronograma
 from .permisos import rol_requerido, solo_admin
 
 COMPROBANTE_SIGN_SALT = 'prestamos.comprobante.qr'
+
+
+def exigir_sede(usuario, *sedes):
+    if not usuario.es_admin and (not usuario.agencia_id or usuario.agencia_id not in sedes):
+        raise Http404
 
 
 def token_comprobante(pago):
@@ -43,6 +49,7 @@ def enlace_recibo(request, pago):
 def qr_recibo(request, pk):
     import qrcode
     pago = get_object_or_404(Pago, pk=pk)
+    exigir_sede(request.user, pago.agencia_id, pago.prestamo.agencia_id)
     data = io.BytesIO()
     qrcode.make(enlace_recibo(request, pago), border=4).save(data, format='PNG')
     return HttpResponse(data.getvalue(), content_type='image/png')
@@ -84,6 +91,8 @@ def filtrar_prestamos(request):
     agencia = datos.get('agencia')
 
     qs = _qs_base()
+    if not u.es_admin:
+        qs = qs.filter(Q(agencia_id=u.agencia_id) | Q(estado__in=[Prestamo.ACTIVO, Prestamo.PAGADO, Prestamo.JUDICIAL]))
     if agencia:
         qs = qs.filter(agencia=agencia)
     elif not q and not u.es_admin:
@@ -167,6 +176,8 @@ def exportar_excel(request):
     rellenos = {'rojo': 'F8D7DA', 'amarillo': 'FFF3CD', 'verde': 'D1E7DD'}
     for ec in lista:
         p = ec.prestamo
+        if not request.user.es_admin and request.user.agencia_id != p.agencia_id:
+            continue
         ws.append([
             _celda_segura_excel(p.codigo), _celda_segura_excel(p.agencia.nombre),
             _celda_segura_excel(p.cliente.documento), _celda_segura_excel(p.cliente.nombre_completo),
@@ -246,6 +257,7 @@ def cliente_editar(request, pk):
 @login_required
 def cliente_detalle(request, pk):
     cliente = get_object_or_404(Cliente.objects.select_related('agencia'), pk=pk)
+    exigir_sede(request.user, cliente.agencia_id)
     prestamos = cliente.prestamos.all()
     puede_prestar = (cliente.cupo_disponible > 0
                      and (request.user.es_admin or cliente.agencia_id == request.user.agencia_id))
@@ -270,7 +282,7 @@ def prestamo_nuevo(request):
             _error(request, e)
         else:
             messages.success(request, f'Préstamo {p.codigo} registrado. Queda pendiente de la firma del '
-                                      f'gerente; el cronograma se genera al firmar.')
+                                  f'gerente y la posterior entrega en caja.')
             return redirect('prestamo_detalle', p.pk)
     return render(request, 'prestamos/prestamo_form.html', {'form': form})
 
@@ -285,15 +297,28 @@ def prestamo_detalle(request, pk):
     ec = sv.estado_cuenta(p) if p.cuotas.all() else None
     es_gerente_agencia = u.es_gerente and u.agencia_id == p.agencia_id
     wa = ''
-    if ec and ec.proxima:
+    local = u.es_admin or u.agencia_id == p.agencia_id
+    documentos = {}
+    if local and getattr(settings, 'YAPE_DEMO', False):
+        from .documentos import DOCUMENTOS
+        documentos = DOCUMENTOS.copy()
+        if not hasattr(p, 'desembolso'):
+            documentos.pop('desembolso')
+        if p.estado != Prestamo.PAGADO:
+            documentos.pop('cancelacion')
+        if p.estado not in (Prestamo.ACTIVO, Prestamo.JUDICIAL):
+            documentos.pop('liquidacion')
+    if ec and ec.proxima and local:
         info = ec.proxima
         tipo = (Notificacion.VENCIDO if info.estado == 'VENCIDA'
                 else Notificacion.HOY if info.estado == 'HOY' else Notificacion.PREVIO)
         msg = sv.mensaje_cuota(info.cuota, info.total_pendiente, tipo, Configuracion.obtener())
         wa = f'https://wa.me/51{p.cliente.celular}?text={quote(msg)}'
     return render(request, 'prestamos/prestamo_detalle.html', {
-        'p': p, 'ec': ec, 'pagos': p.pagos.select_related('usuario', 'agencia'),
-        'puede_firmar': p.estado == Prestamo.PENDIENTE and (es_gerente_agencia or u.es_admin),
+        'p': p, 'ec': ec, 'local': local, 'documentos': documentos,
+        'pagos': p.pagos.select_related('usuario', 'agencia') if local else p.pagos.filter(agencia_id=u.agencia_id),
+        'puede_firmar': p.estado == Prestamo.PENDIENTE and not p.fecha_firma and p.registrado_por_id != u.pk and (es_gerente_agencia or u.es_admin),
+        'puede_entregar': p.estado == Prestamo.PENDIENTE and p.fecha_firma and u.rol == Usuario.CAJERO and u.agencia_id == p.agencia_id and getattr(settings, 'YAPE_DEMO', False),
         'puede_rechazar': p.estado == Prestamo.PENDIENTE and (es_gerente_agencia or u.es_admin),
         'puede_judicial': ec is not None and (es_gerente_agencia or u.es_admin)
         and sv.puede_enviar_judicial(ec),
@@ -311,7 +336,19 @@ def prestamo_firmar(request, pk):
         if archivo and archivo.size > 8*1024*1024:
             raise ValidationError('El ejemplar firmado supera 8 MB.')
         sv.firmar_prestamo(p, request.user, archivo.read() if archivo else None)
-        messages.success(request, 'Contrato firmado. Préstamo desembolsado y cronograma generado.')
+        messages.success(request, 'Contrato firmado. Se requiere confirmar la entrega en caja.')
+    except ValidationError as e:
+        _error(request, e)
+    return redirect('prestamo_detalle', pk)
+
+
+@require_POST
+@rol_requerido(Usuario.CAJERO)
+def prestamo_entregar(request, pk):
+    p = get_object_or_404(Prestamo, pk=pk, agencia_id=request.user.agencia_id)
+    try:
+        sv.desembolsar(p, request.user)
+        messages.success(request, 'Entrega registrada en caja. Se activó el préstamo y se generó el cronograma.')
     except ValidationError as e:
         _error(request, e)
     return redirect('prestamo_detalle', pk)
@@ -353,7 +390,7 @@ def prestamo_judicial(request, pk):
 @login_required
 def contrato_pdf(request, pk):
     p = get_object_or_404(Prestamo.objects.select_related('cliente', 'agencia', 'gerente_firmante'), pk=pk)
-    if p.estado in (Prestamo.PENDIENTE, Prestamo.RECHAZADO) and not request.user.es_admin and p.agencia_id != request.user.agencia_id:
+    if not request.user.es_admin and p.agencia_id != request.user.agencia_id:
         return error_403(request)
     if request.GET.get('original') == '1' and p.ejemplar_firmado:
         resp = HttpResponse(bytes(p.ejemplar_firmado), content_type='application/octet-stream')
@@ -367,6 +404,7 @@ def contrato_pdf(request, pk):
 @login_required
 def cronograma_pdf(request, pk):
     p = get_object_or_404(Prestamo.objects.select_related('cliente', 'agencia'), pk=pk)
+    exigir_sede(request.user, p.agencia_id)
     if not p.cuotas.exists():
         messages.error(request, 'El cronograma existe recién cuando el préstamo es firmado y desembolsado.')
         return redirect('prestamo_detalle', pk)
@@ -380,6 +418,11 @@ def cronograma_pdf(request, pk):
 @login_required
 def pago_nuevo(request, pk):
     p = get_object_or_404(_qs_base(), pk=pk)
+    from .models import JornadaCaja
+    if not request.user.agencia_id or not JornadaCaja.objects.filter(
+            agencia_id=request.user.agencia_id, fecha=sv.hoy(), responsable=request.user, rendido__isnull=True).exists():
+        messages.error(request, 'Antes de solicitar el pago, el cajero responsable debe recibir su fondo y abrir la caja.')
+        return redirect('fondos')
     if p.estado not in (Prestamo.ACTIVO, Prestamo.JUDICIAL):
         messages.error(request, 'Este préstamo no admite pagos.')
         return redirect('prestamo_detalle', pk)
@@ -394,18 +437,22 @@ def pago_nuevo(request, pk):
                                      monto_recibido=d.get('monto_recibido'),
                                      numero_operacion=d.get('numero_operacion', ''),
                                      banco=d.get('banco', ''), captura=d.get('captura'),
-                                     aviso_id=d.get('aviso_android'))
+                                     aviso_id=d.get('aviso_android'), prepago=d['prepago'])
         except ValidationError as e:
             form.add_error(None, _mensaje_error(e))
         else:
             messages.success(request, f'Pago registrado. Comprobante {pago.numero_comprobante}.')
             return redirect('comprobante', pago.pk)
-    return render(request, 'prestamos/pago_form.html', {'p': p, 'ec': ec, 'form': form, 'yape_demo': getattr(settings, 'YAPE_DEMO', False)})
+    return render(request, 'prestamos/pago_form.html', {
+        'p': p, 'ec': ec, 'form': form, 'yape_demo': getattr(settings, 'YAPE_DEMO', False),
+        'liquidacion': finanzas.liquidacion(ec),
+    })
 
 
 @login_required
 def comprobante(request, pk):
     pago = get_object_or_404(Pago.objects.select_related('prestamo__cliente', 'agencia', 'usuario', 'anulado_por'), pk=pk)
+    exigir_sede(request.user, pago.agencia_id, pago.prestamo.agencia_id)
     c = pago.prestamo.cliente
     u = request.user
     ultimo_vigente = pago.prestamo.pagos.filter(anulado=False).order_by('-fecha', '-id').first()
@@ -429,6 +476,7 @@ def comprobante(request, pk):
 @login_required
 def comprobante_pdf(request, pk):
     pago = get_object_or_404(Pago.objects.select_related('prestamo__cliente', 'agencia', 'usuario'), pk=pk)
+    exigir_sede(request.user, pago.agencia_id, pago.prestamo.agencia_id)
     url = enlace_recibo(request, pago)
     resp = HttpResponse(pdf_comprobante(pago, url), content_type='application/pdf')
     resp['Content-Disposition'] = f'inline; filename="{pago.numero_comprobante}.pdf"'
@@ -439,6 +487,7 @@ def comprobante_pdf(request, pk):
 def pago_captura(request, pk):
     """Entrega protegida de la captura de pago: solo personal autenticado de la empresa."""
     pago = get_object_or_404(Pago, pk=pk)
+    exigir_sede(request.user, pago.agencia_id, pago.prestamo.agencia_id)
     if not pago.captura:
         return error_404(request)
     pago.captura.open('rb')
@@ -500,11 +549,15 @@ def _datos_caja(request):
             agencia = Agencia.objects.filter(pk=int(ag_id)).first()
     else:
         agencia = u.agencia
+        if not agencia:
+            raise Http404
 
     qs = Pago.objects.filter(fecha=fecha).select_related('prestamo__cliente', 'usuario', 'agencia').order_by('fecha_hora_registro')
     if agencia:
         qs = qs.filter(agencia=agencia)
-
+    from .models import Remesa
+    con_entrega = Remesa.objects.filter(jornada__fecha=fecha, estado='RECIBIDA').values('origen_id')
+    qs = qs.exclude(jornada__isnull=True, agencia_id__in=con_entrega)
     pagos = list(qs)
     resumen,cajeros = resumen_pagos(pagos)
     return fecha, agencia, resumen, cajeros, pagos
@@ -598,8 +651,11 @@ def avisos(request):
 @require_POST
 @rol_requerido(Usuario.GERENTE)
 def avisos_generar(request):
-    n = sv.generar_notificaciones()
-    messages.success(request, f'Se generaron {n} avisos nuevos (se envía correo a clientes con email).')
+    if not request.user.es_admin and not request.user.agencia_id:
+        raise Http404
+    n = sv.generar_notificaciones(agencia=None if request.user.es_admin else request.user.agencia)
+    nota = 'Correo en memoria.' if getattr(settings, 'YAPE_DEMO', False) else 'Revise el estado de envío.'
+    messages.success(request, f'Se generaron {n} avisos nuevos. {nota}')
     return redirect('avisos')
 
 
@@ -621,7 +677,7 @@ def modo_pruebas(request):
     return render(request, 'prestamos/modo_pruebas.html', {'form': form})
 
 
-@rol_requerido(Usuario.GERENTE)
+@solo_admin
 def mi_firma(request):
     form = FirmaForm(request.POST or None, request.FILES or None)
     if request.method == 'POST' and form.is_valid():
@@ -684,14 +740,23 @@ def api_cuota_estimada(request):
         plazo = int(request.GET.get('plazo') or '0')
     except Exception:
         return JsonResponse({'ok': False})
-    if monto <= 0 or not (config.plazo_minimo <= plazo <= config.plazo_maximo):
+    if not monto.is_finite() or not 0 < monto <= 10000 or not (config.plazo_minimo <= plazo <= config.plazo_maximo):
         return JsonResponse({'ok': False})
-    filas = sv.generar_cronograma(monto, config.tea, plazo, sv.hoy(config), config.dias_entre_cuotas, mensual=config.dias_entre_cuotas == 30)
+    inicio = sv.hoy(config)
+    if config.modo_pruebas and request.GET.get('fecha'):
+        try:
+            inicio = date.fromisoformat(request.GET['fecha'])
+        except ValueError:
+            return JsonResponse({'ok': False})
+        if inicio.year < 1990 or inicio > sv.hoy(config):
+            return JsonResponse({'ok': False})
+    filas = sv.generar_cronograma(monto, config.tea, plazo, inicio, config.dias_entre_cuotas, mensual=config.dias_entre_cuotas == 30)
     cuota = filas[0]['monto']
     total_intereses = sum((f['interes'] for f in filas), Decimal('0.00'))
     return JsonResponse({
         'ok': True,
         'cuota': f'{cuota:,.2f}',
+        'tcea': str(finanzas.tcea(monto, inicio, filas)),
         'total_intereses': f'{total_intereses:,.2f}',
         'total_pagar': f'{(monto + total_intereses):,.2f}',
     })
@@ -699,6 +764,7 @@ def api_cuota_estimada(request):
 
 @rol_requerido(Usuario.GERENTE)
 def panel_gerencial(request):
+    from .tesoreria import saldo
     u = request.user
     fecha = sv.hoy()
     agencias_qs = Agencia.objects.all() if u.es_admin else Agencia.objects.filter(pk=u.agencia_id)
@@ -711,6 +777,8 @@ def panel_gerencial(request):
             'colocado': Decimal('0.00'), 'saldo_cartera': Decimal('0.00'),
             'vencido': Decimal('0.00'), 'mora_pendiente': Decimal('0.00'),
             'recaudado': Decimal('0.00'), 'interes_mora_cobrado': Decimal('0.00'),
+            'capital_recuperado': Decimal('0.00'), 'mora_cobrada': Decimal('0.00'),
+            'interes_cobrado': Decimal('0.00'), 'boveda': saldo(ag),
         }
         for ag in agencias_qs
     }
@@ -718,6 +786,9 @@ def panel_gerencial(request):
         fila = por_agencia.get(pg.agencia_id)
         if fila:
             fila['recaudado'] += pg.monto
+            fila['capital_recuperado'] += pg.capital_pagado
+            fila['mora_cobrada'] += pg.mora_pagada
+            fila['interes_cobrado'] += pg.interes_pagado
             fila['interes_mora_cobrado'] += pg.interes_pagado + pg.mora_pagada
 
     for p in prestamos:
@@ -754,6 +825,8 @@ def panel_gerencial(request):
         'judiciales': sum(f['judiciales'] for f in filas),
         'pagados': sum(f['pagados'] for f in filas),
     }
+    for clave in ('capital_recuperado', 'mora_cobrada', 'interes_cobrado', 'boveda'):
+        global_kpis[clave] = sum((f[clave] for f in filas), Decimal('0.00'))
     return render(request, 'prestamos/panel_gerencial.html', {
         'filas': filas, 'kpis': global_kpis, 'demo': getattr(settings, 'YAPE_DEMO', False),
     })
@@ -906,41 +979,31 @@ def api_simular_pago(request, pk):
         monto = sv.r2(Decimal(request.GET.get('monto') or '0'))
     except Exception:
         return JsonResponse({'ok': False})
-    if monto <= 0:
-        return JsonResponse({'ok': False})
     ec = sv.estado_cuenta(p)
-    if monto > ec.total_adeudado:
-        return JsonResponse({
-            'ok': False,
-            'excede': True,
-            'mensaje': f'El monto supera la deuda total (S/ {ec.total_adeudado:,.2f}).',
-        })
-    restante = monto
+    prepago = request.GET.get('prepago') == '1' and getattr(settings, 'YAPE_DEMO', False)
+    try:
+        lineas, ahorro = finanzas.distribuir(ec, monto, prepago)
+    except ValidationError as e:
+        return JsonResponse({'ok': False, 'mensaje': _mensaje_error(e),
+                             'excede': monto.is_finite() and monto > ec.total_adeudado})
     tot_mora = tot_int = tot_cap = Decimal('0.00')
     congela = False
     cuotas_tocadas = []
-    for info in ec.cuotas:
-        if restante <= 0:
-            break
-        if info.total_pendiente <= 0:
+    for info, a_mora, a_int, a_cap, nuevo in lineas:
+        abono = a_mora + a_int + a_cap
+        if not abono:
             continue
-        a_mora = min(restante, info.mora_pendiente); restante -= a_mora
-        a_int = min(restante, info.interes_pendiente); restante -= a_int
-        a_cap = min(restante, info.capital_pendiente); restante -= a_cap
-        if a_mora + a_int + a_cap <= 0:
-            continue
-        if info.estado == 'VENCIDA' and (a_mora + a_int + a_cap) > 0:
-            congela = True
-        queda_cuota = info.total_pendiente - (a_mora + a_int + a_cap)
+        congela |= info.estado == 'VENCIDA'
         cuotas_tocadas.append({
-            'numero': info.cuota.numero,
-            'abono': f'{(a_mora + a_int + a_cap):,.2f}',
-            'liquidada': queda_cuota <= Decimal('0.00'),
+            'numero': info.cuota.numero, 'abono': f'{abono:,.2f}',
+            'liquidada': info.total_pendiente - abono - (info.cuota.interes - nuevo) <= 0,
         })
-        tot_mora += a_mora; tot_int += a_int; tot_cap += a_cap
-    saldo_despues = ec.total_adeudado - monto
+        tot_mora += a_mora
+        tot_int += a_int
+        tot_cap += a_cap
+    saldo_despues = ec.total_adeudado - monto - ahorro
     return JsonResponse({
-        'ok': True,
+        'ok': True, 'ahorro': f'{ahorro:,.2f}',
         'mora': f'{tot_mora:,.2f}',
         'interes': f'{tot_int:,.2f}',
         'capital': f'{tot_cap:,.2f}',

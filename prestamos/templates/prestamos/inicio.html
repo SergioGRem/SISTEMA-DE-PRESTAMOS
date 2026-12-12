@@ -81,7 +81,7 @@
 <div class="table-responsive">
 <table class="table table-sm table-hover mb-0 align-middle">
   <thead class="table-dark"><tr>
-    <th>Código</th><th>Cliente</th><th>DNI</th><th>Agencia</th><th class="text-end">Monto</th>
+    <th>Código</th><th>Cliente</th><th>DNI / RUC</th><th>Agencia</th><th class="text-end">Monto</th>
     <th class="text-end">Cuota</th><th>Próx. venc.</th><th>Cuotas</th><th class="text-end">Vencido</th>
     <th class="text-end">Mora</th><th class="text-end">Saldo total</th><th>Atraso</th><th>Estado</th><th></th>
   </tr></thead>
@@ -90,7 +90,7 @@
     <tr class="{{ ec.color|clase_color }}">
       <td><a class="fw-bold text-decoration-none" href="{% url 'prestamo_detalle' p.pk %}">{{ p.codigo }}</a></td>
       <td>{{ p.cliente.nombre_completo }}</td>
-      <td>{{ p.cliente.dni }}</td>
+      <td>{{ p.cliente.documento }}</td>
       <td>{{ p.agencia }}</td>
       <td class="text-end">{{ p.monto|soles }}</td>
       <td class="text-end">{{ p.cuota_fija|soles }}</td>

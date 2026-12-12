@@ -1,5 +1,7 @@
 # Costa Norte · Auditoría funcional y legal para la exposición
 
+> Diagnóstico previo a las migraciones 0009 a 0012. Consulta [el manual actualizado](MANUAL_COSTA_NORTE.md) para conocer los cambios aplicados, las pruebas y los pendientes. Los riesgos legales siguen sujetos a revisión profesional.
+
 **12 de diciembre de 2026 · Windows · Perú · Cinco sedes**
 
 **Dictamen.** El núcleo académico permite demostrar los cuatro requisitos con datos ficticios. El único movimiento externo previsto es el yapeo de prueba de S/ 1, sujeto al cotejo del cajero. La prueba física sigue pendiente. El sistema no está listo para contratar, desembolsar ni cobrar préstamos reales. La revisión de código y pruebas no acredita cumplimiento normativo, no valida una empresa concreta y no sustituye la revisión legal y contable.

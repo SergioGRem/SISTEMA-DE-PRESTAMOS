@@ -18,12 +18,15 @@
         <tr class="table-warning fw-bold"><td>Exigible hoy (vencido + mora + hoy)</td><td class="text-end">{{ ec.a_pagar_hoy|soles }}</td></tr>
         {% if ec.proxima %}<tr><td>Próxima cuota N° {{ ec.proxima.cuota.numero }} ({{ ec.proxima.cuota.fecha_vencimiento|date:"d/m/Y" }})</td>
           <td class="text-end">{{ ec.proxima.total_pendiente|soles }}</td></tr>{% endif %}
-        <tr class="table-light fw-semibold"><td>Total para cancelar préstamo</td><td class="text-end">{{ ec.total_adeudado|soles }}</td></tr>
+        <tr class="table-light fw-semibold"><td>Saldo programado</td><td class="text-end">{{ ec.total_adeudado|soles }}</td></tr>
+        {% if yape_demo %}<tr><td>Liquidación académica de hoy</td><td class="text-end">{{ liquidacion|soles }}</td></tr>{% endif %}
       </table>
       <div class="d-flex flex-wrap gap-1">
         {% if ec.a_pagar_hoy %}<button type="button" class="btn btn-sm btn-outline-danger fw-semibold" data-monto="{{ ec.a_pagar_hoy|stringformat:'.2f' }}"><i class="bi bi-lightning-charge me-1"></i>Exigible hoy</button>{% endif %}
         {% if ec.proxima %}<button type="button" class="btn btn-sm btn-outline-primary" data-monto="{{ ec.proxima.total_pendiente|stringformat:'.2f' }}">Cuota N° {{ ec.proxima.cuota.numero }}</button>{% endif %}
-        <button type="button" class="btn btn-sm btn-outline-dark" data-monto="{{ ec.total_adeudado|stringformat:'.2f' }}">Liquidar todo</button>
+        {% if yape_demo and liquidacion < ec.total_adeudado %}
+        <button type="button" class="btn btn-sm btn-outline-dark" data-prepago="1" data-monto="{{ liquidacion|stringformat:'.2f' }}">Cancelar hoy</button>
+        {% else %}<button type="button" class="btn btn-sm btn-outline-dark" data-monto="{{ ec.total_adeudado|stringformat:'.2f' }}">Saldo programado</button>{% endif %}
       </div>
     </div>
 
@@ -58,6 +61,11 @@
           data-confirm-title="Confirmar Registro de Pago"
           data-confirm="¿Confirma registrar este cobro y emitir el comprobante oficial?">{% csrf_token %}
       {% include 'prestamos/_errores_form.html' %}
+      {% if yape_demo and liquidacion < ec.total_adeudado %}
+      <div class="alert alert-info small">
+        <label>{{ form.prepago }} {{ form.prepago.label }}</label>
+        <div>Primero se cubre lo exigible y el interés devengado. El excedente reduce capital desde la última cuota. Sin marcar, el abono adelanta cuotas completas o parciales según el cronograma.</div>
+      </div>{% endif %}
       <div class="row">
         <div class="col-md-6 mb-3">
           <label class="form-label fw-semibold">{{ form.monto.label }} <span class="text-danger">*</span></label>
@@ -175,6 +183,7 @@
 <script>
   const medio = document.getElementById('id_medio');
   const monto = document.getElementById('id_monto');
+  const prepago = document.getElementById('id_prepago');
   const recibido = document.getElementById('id_monto_recibido');
   const vuelto = document.getElementById('vuelto');
   const formPago = document.getElementById('form-pago');
@@ -203,7 +212,8 @@
     const m = (parseFloat(monto.value) || 0).toFixed(2);
     const medTxt = medio.options[medio.selectedIndex]?.text || medio.value;
     if (yapeMontoLive) yapeMontoLive.textContent = {% if yape_demo %}'1.00'{% else %}m{% endif %};
-    formPago.dataset.confirm = `¿Confirma registrar el pago por <b>S/ ${m}</b> mediante <b>${medTxt}</b> y generar su comprobante oficial?`;
+    const real = {% if yape_demo %}medio.value === 'YAPE' ? ' · Yape real S/ 1.00' : ''{% else %}''{% endif %};
+    formPago.dataset.confirm = `¿Registrar ${prepago?.checked ? 'prepago' : 'pago'} de <b>S/ ${m}</b> por ${medTxt}${real} y emitir la constancia?`;
   }
 
   function calcularVuelto() {
@@ -225,9 +235,12 @@
     }
     timerSim = setTimeout(async () => {
       try {
-        const r = await fetch(`{% url 'api_simular_pago' p.pk %}?monto=${encodeURIComponent(val)}`);
+        const anticipado = !!prepago?.checked;
+        const r = await fetch(`{% url 'api_simular_pago' p.pk %}?monto=${encodeURIComponent(val)}&prepago=${anticipado ? 1 : 0}`);
         const d = await r.json();
+        if (val !== monto.value || anticipado !== !!prepago?.checked) return;
         if (!d.ok) {
+          for (const id of ['mora','int','cap','saldo','cuotas']) document.getElementById('imp-'+id).textContent = '—';
           alertasEl.innerHTML = d.mensaje ? `<div class="alert alert-danger py-1 px-2 small mb-0">${d.mensaje}</div>` : '';
           return;
         }
@@ -239,6 +252,7 @@
           c => `#${c.numero} (${c.liquidada ? 'Liquidada' : 'Parcial'})`
         ).join(', ') || '-';
         let badges = [];
+        if (anticipado) badges.push(`<p>Interés futuro descontado <b>S/ ${d.ahorro}</b></p>`);
         if (d.cancela_prestamo) {
           badges.push(`<div class="alert alert-success py-1 px-2 small mb-0"><i class="bi bi-award-fill me-1"></i><b>Cancela el préstamo completo</b> (pasa a estado PAGADO y color negro).</div>`);
         } else if (d.congela_mora) {
@@ -251,6 +265,7 @@
 
   document.querySelectorAll('[data-monto]').forEach(b => b.addEventListener('click', () => {
     monto.value = b.dataset.monto;
+    if (prepago) prepago.checked = b.dataset.prepago === '1';
     calcularVuelto();
     simularImputacion();
   }));
@@ -278,6 +293,7 @@
   }
 
   medio.addEventListener('change', () => mostrar(true));
+  prepago?.addEventListener('change', simularImputacion);
   monto.addEventListener('input', () => { calcularVuelto(); simularImputacion(); });
   recibido.addEventListener('input', calcularVuelto);
   mostrar(); calcularVuelto(); simularImputacion();

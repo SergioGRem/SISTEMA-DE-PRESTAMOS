@@ -1,0 +1,34 @@
+{% extends 'prestamos/base.html' %}
+{% block titulo %}Atención y seguimiento{% endblock %}
+{% block contenido %}
+<h3 class="fw-bold">Atención y seguimiento</h3>
+<p>Registro interno de reclamos, solicitudes de privacidad, controles y compromisos de pago. Verifica los plazos y el canal de respuesta. Registrar una actuación no la envía al cliente.</p>
+{% if demo_academica %}<div class="alert alert-info">Ejercicio académico · Usa datos ficticios. La fecha de seguimiento se registra manualmente.</div>{% endif %}
+<div class="row g-3"><div class="col-lg-4">
+<form method="post" class="card p-3">{% csrf_token %}
+<h5>Nueva gestión</h5>
+{% for campo in form %}<label class="mb-2">{{ campo.label }}{{ campo }}{{ campo.errors }}</label>{% endfor %}
+<button class="btn btn-primary">Registrar</button></form></div>
+<div class="col-lg-8">
+<nav class="nav nav-pills mb-3">
+<a class="nav-link {% if estado == 'abiertos' %}active{% endif %}" href="?estado=abiertos">Pendientes</a>
+<a class="nav-link {% if estado == 'vencidos' %}active{% endif %}" href="?estado=vencidos">Fuera de plazo</a>
+<a class="nav-link {% if estado == 'atendidos' %}active{% endif %}" href="?estado=atendidos">Atendidos</a>
+</nav>
+{% for g in pagina %}
+<div class="card p-3 mb-3"><div class="d-flex justify-content-between"><b>{{ g.get_tipo_display }} · {{ g.agencia }}</b>
+<a target="_blank" href="{% url 'gestion_ficha' g.pk %}">AT-{{ g.pk|stringformat:"06d" }} · PDF</a></div>
+<small>{{ g.fecha|date:"d/m/Y" }} · {{ g.usuario }} · {{ g.referencia }}</small>
+<p class="my-2">{{ g.detalle }}</p>
+{% if g.atendido %}<p>{{ g.respuesta }} · {{ g.responsable }} · {{ g.atendido|date:"d/m/Y H:i" }}</p>
+{% else %}<span class="{% if g.vencimiento < fecha_sistema %}text-danger{% endif %}">Seguimiento {{ g.vencimiento|date:"d/m/Y" }}</span>
+{% if user.es_admin or user.es_gerente %}
+<form method="post" action="{% url 'gestion_ficha' g.pk %}" class="mt-2">{% csrf_token %}
+<textarea name="respuesta" class="form-control" placeholder="Respuesta, actuación y evidencia del canal utilizado" minlength="10" maxlength="1800" required></textarea>
+<button class="btn btn-outline-primary mt-2">Registrar atención y cerrar</button></form>
+{% endif %}{% endif %}</div>
+{% empty %}<p>Sin registros en esta vista.</p>{% endfor %}
+{% if pagina.has_previous %}<a href="?estado={{ estado }}&page={{ pagina.previous_page_number }}">Anterior</a>{% endif %}
+{% if pagina.has_next %}<a href="?estado={{ estado }}&page={{ pagina.next_page_number }}">Siguiente</a>{% endif %}
+</div></div>
+{% endblock %}

@@ -1,8 +1,14 @@
 from django.urls import path
 
-from . import views, yape, operaciones, fiscal
+from . import views, yape, operaciones, fiscal, tesoreria, documentos, gestiones
 
 urlpatterns = [
+    path('gestiones/', gestiones.libro, name='gestiones'),
+    path('gestiones/<int:pk>/', gestiones.ficha, name='gestion_ficha'),
+    path('pagos/<int:pk>/correo-demo/', gestiones.correo_demo, name='correo_demo'),
+    path('tesoreria/', tesoreria.fondos, name='fondos'),
+    path('prestamos/<int:pk>/documentos/<slug:tipo>/', documentos.documento, name='documento'),
+    path('prestamos/<int:pk>/entregar/', views.prestamo_entregar, name='prestamo_entregar'),
     path('pagos/<int:pk>/tributario/',fiscal.documento,name='documento_fiscal'),
     path('equipo/', operaciones.equipo, name='equipo'),
     path('equipo/<int:pk>/firma/', operaciones.equipo, name='firma_equipo'),

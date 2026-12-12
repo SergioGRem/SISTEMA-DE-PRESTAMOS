@@ -1,0 +1,6 @@
+<div class="row g-2 my-2">
+  <label class="col-md-5">Monto en soles<input class="form-control" type="number" name="monto" required min="0.01" step="0.01"></label>
+  <label class="col-md-7">Referencia única<input class="form-control" name="referencia" pattern="[A-Za-z0-9][A-Za-z0-9._/\-]{2,59}" placeholder="Ej. TRU-2026-001" required></label>
+  <label class="col-12">Procedencia o motivo<input class="form-control" name="motivo" maxlength="180" required></label>
+</div>
+<button name="accion" value="emitir" class="btn btn-primary mt-auto">{{ boton }}</button>

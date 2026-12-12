@@ -311,7 +311,7 @@ def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitad
         if cliente.prestamos.filter(fecha_judicial__isnull=False).exists():
             raise ValidationError('Cliente bloqueado por antecedente de proceso judicial en la empresa.')
         edad_actual = calcular_edad(cliente.fecha_nacimiento, hoy(config))
-        if edad_actual < config.edad_minima or (edad_actual + (int(plazo) / 12.0)) > config.edad_maxima:
+        if not cliente.empresa and (edad_actual < config.edad_minima or (edad_actual + (int(plazo) / 12.0)) > config.edad_maxima):
             raise ValidationError('La edad del cliente más el plazo del préstamo supera el límite permitido.')
     agencia = Agencia.objects.select_for_update().get(pk=cliente.agencia_id)
     agencia.ultimo_prestamo += 1
@@ -340,15 +340,17 @@ def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitad
 
 
 @transaction.atomic
-def firmar_prestamo(prestamo, gerente, ejemplar=None):
-    """El gerente de la agencia (o el administrador general) firma el contrato: se desembolsa y recién ahí se genera el cronograma."""
+def firmar_prestamo(prestamo, gerente, ejemplar=None, *, historico=False):
+    """La firma reserva el cupo. Solo la carga histórica importa créditos ya entregados."""
     prestamo = Prestamo.objects.select_for_update().get(pk=prestamo.pk)
-    if prestamo.estado != Prestamo.PENDIENTE:
+    if prestamo.estado != Prestamo.PENDIENTE or prestamo.fecha_firma:
         raise ValidationError('Solo se pueden firmar préstamos pendientes.')
+    if not historico and prestamo.registrado_por_id == gerente.pk:
+        raise ValidationError('Otro responsable debe revisar y firmar esta solicitud.')
     es_gerente_sede = gerente.es_gerente and gerente.agencia_id == prestamo.agencia_id
     if not (es_gerente_sede or gerente.es_admin):
         raise ValidationError('Solo el gerente de la agencia o el administrador pueden firmar este contrato.')
-    if prestamo.requiere_ejemplar and not ejemplar:
+    if (prestamo.requiere_ejemplar or not historico) and not ejemplar:
         raise ValidationError('Adjunte el contrato completo firmado por el cliente y la empresa.')
     if ejemplar:
         if not ejemplar.startswith(b'%PDF-') or b'%%EOF' not in ejemplar[-1024:] or len(ejemplar)>8*1024*1024:
@@ -358,12 +360,9 @@ def firmar_prestamo(prestamo, gerente, ejemplar=None):
         raise ValidationError('El firmante debe registrar su firma en "Mi firma" antes de firmar contratos.')
     config = Configuracion.obtener()
     fecha = prestamo.fecha_solicitada if (config.modo_pruebas and prestamo.fecha_solicitada) else hoy(config)
-    filas = generar_cronograma(prestamo.monto, prestamo.tea, prestamo.plazo_meses, fecha,
-                               prestamo.dias_entre_cuotas, mensual=prestamo.mes_calendario)
-    Cuota.objects.bulk_create([Cuota(prestamo=prestamo, **f) for f in filas])
-    prestamo.fecha_prestamo = fecha
-    prestamo.cuota_fija = filas[0]['monto']
-    prestamo.estado = Prestamo.ACTIVO
+    prestamo.fecha_solicitada = fecha
+    if historico:
+        _activar(prestamo, fecha)
     prestamo.gerente_firmante = gerente
     prestamo.fecha_firma = timezone.now()
     try:
@@ -379,14 +378,57 @@ def firmar_prestamo(prestamo, gerente, ejemplar=None):
     prestamo.save(update_fields=['contrato_archivado'])
     nota_auto = ' [AUTO-FIRMA DE SOLICITUD PROPIA]' if prestamo.registrado_por_id == gerente.id else ''
     registrar_evento('PRESTAMO_FIRMADO', usuario=gerente, agencia=prestamo.agencia, entidad='Prestamo',
-                     referencia=prestamo.codigo, detalle=f'Desembolsado con fecha {fecha:%d/%m/%Y}.{nota_auto}')
+                     referencia=prestamo.codigo, detalle=('Importación histórica' if historico else 'Pendiente de entrega') + nota_auto)
     if 'test' not in sys.argv:
         cache.delete_many(['pend_firma_v1:all', f'pend_firma_v1:{prestamo.agencia_id}'])
     return prestamo
 
 
+def _activar(prestamo, fecha):
+    filas = generar_cronograma(prestamo.monto, prestamo.tea, prestamo.plazo_meses, fecha,
+                               prestamo.dias_entre_cuotas, mensual=prestamo.mes_calendario)
+    Cuota.objects.bulk_create([Cuota(prestamo=prestamo, **f) for f in filas])
+    prestamo.fecha_prestamo = fecha
+    prestamo.cuota_fija = filas[0]['monto']
+    prestamo.estado = Prestamo.ACTIVO
+
+
+def caja_abierta(agencia, fecha, usuario):
+    j = JornadaCaja.objects.select_for_update().filter(agencia=agencia, fecha=fecha, rendido__isnull=True).first()
+    if not j or j.responsable_id != usuario.pk or usuario.agencia_id != agencia.pk:
+        raise ValidationError('El cajero responsable debe abrir la caja de hoy desde Tesorería.')
+    return j
+
+
+@transaction.atomic
+def desembolsar(prestamo, usuario):
+    from .models import MovimientoCaja
+    from .operaciones import efectivo
+    if not getattr(settings, 'YAPE_DEMO', False):
+        raise ValidationError('El desembolso en efectivo está habilitado solo en la demostración.')
+    p = Prestamo.objects.select_for_update().get(pk=prestamo.pk)
+    if p.estado != Prestamo.PENDIENTE or not p.fecha_firma or not p.ejemplar_firmado:
+        raise ValidationError('El préstamo debe estar firmado y pendiente de entrega.')
+    ag = Agencia.objects.select_for_update().get(pk=p.agencia_id)
+    fecha = hoy()
+    j = caja_abierta(ag, fecha, usuario)
+    if p.monto > efectivo(j):
+        raise ValidationError('Efectivo insuficiente. Solicite una reposición al gerente.')
+    if p.fecha_solicitada != fecha and not Configuracion.obtener().modo_pruebas:
+        raise ValidationError('Cambió la fecha pactada. Revise el contrato antes de entregar.')
+    MovimientoCaja.objects.create(jornada=j, prestamo=p, usuario=usuario, monto=-p.monto,
+                                   motivo=f'Desembolso académico {p.codigo}')
+    _activar(p, p.fecha_solicitada or fecha)
+    p.save(update_fields=['estado', 'fecha_prestamo', 'cuota_fija'])
+    registrar_evento('DESEMBOLSO', usuario=usuario, agencia=ag, entidad='Prestamo',
+                     referencia=p.codigo, detalle=f'Caja {j.pk} · S/ {p.monto}')
+    cache.delete_many(['pend_firma_v1:all', f'pend_firma_v1:{ag.pk}'])
+    return p
+
+
 @transaction.atomic
 def rechazar_prestamo(prestamo, gerente, motivo):
+    prestamo = Prestamo.objects.select_for_update().get(pk=prestamo.pk)
     if prestamo.estado != Prestamo.PENDIENTE:
         raise ValidationError('Solo se pueden rechazar préstamos pendientes.')
     if not (gerente.es_admin or (gerente.es_gerente and gerente.agencia_id == prestamo.agencia_id)):
@@ -422,7 +464,7 @@ def enviar_a_judicial(prestamo, usuario, motivo):
 
 @transaction.atomic
 def registrar_pago(prestamo, monto, medio, usuario, monto_recibido=None,
-                   numero_operacion='', banco='', captura=None, aviso_id=None):
+                   numero_operacion='', banco='', captura=None, aviso_id=None, *, historico=False, prepago=False):
     prestamo = Prestamo.objects.select_for_update().get(pk=prestamo.pk)
     if prestamo.estado not in (Prestamo.ACTIVO, Prestamo.JUDICIAL):
         raise ValidationError('Solo se registran pagos de préstamos vigentes o en judicial.')
@@ -495,18 +537,22 @@ def registrar_pago(prestamo, monto, medio, usuario, monto_recibido=None,
     ec = estado_cuenta(prestamo, fecha)
     if monto > ec.total_adeudado:
         raise ValidationError(f'El monto excede la deuda total (S/ {ec.total_adeudado}).')
+    from .finanzas import distribuir
+    if prepago and not getattr(settings, 'YAPE_DEMO', False):
+        raise ValidationError('El cálculo de prepago está disponible en la demostración académica.')
+    lineas, ahorro = distribuir(ec, monto, prepago)
 
     agencia_id = usuario.agencia_id or prestamo.agencia_id
     agencia = Agencia.objects.select_for_update().get(pk=agencia_id)
-    if JornadaCaja.objects.filter(agencia=agencia, fecha=fecha, rendido__isnull=False).exists():
-        raise ValidationError('Caja rendida. Registre la operación en una jornada abierta.')
+    jornada = None if historico else caja_abierta(agencia, fecha, usuario)
     agencia.ultimo_comprobante += 1
     agencia.save(update_fields=['ultimo_comprobante'])
 
     pago = Pago.objects.create(
         numero_comprobante=f'{agencia.codigo}-{agencia.ultimo_comprobante:08d}',
-        prestamo=prestamo, agencia=agencia, usuario=usuario, fecha=fecha, monto=monto,
+        prestamo=prestamo, agencia=agencia, usuario=usuario, fecha=fecha, monto=monto, jornada=jornada,
         medio=medio, importe_real_demo=Decimal("1.00") if demo else None,
+        prepago=prepago, ahorro_interes=ahorro,
         monto_recibido=monto_recibido, vuelto=vuelto,
         numero_operacion=numero_operacion, banco=banco, captura=captura,
     )
@@ -515,18 +561,15 @@ def registrar_pago(prestamo, monto, medio, usuario, monto_recibido=None,
         aviso.pago = pago
         aviso.save(update_fields=["pago"])
 
-    restante = monto
     tot_mora = tot_int = tot_cap = CERO
     congela = False
-    for info in ec.cuotas:
-        if restante <= 0:
-            break
-        if info.total_pendiente <= 0:
-            continue
+    for info, a_mora, a_int, a_cap, nuevo_interes in lineas:
         cuota = info.cuota
-        a_mora = min(restante, info.mora_pendiente); restante -= a_mora
-        a_int = min(restante, info.interes_pendiente); restante -= a_int
-        a_cap = min(restante, info.capital_pendiente); restante -= a_cap
+        if cuota.interes != nuevo_interes:
+            pago.intereses_previos[str(cuota.pk)] = str(cuota.interes)
+            cuota.interes = nuevo_interes
+            cuota.monto = cuota.capital + nuevo_interes
+            cuota.save(update_fields=['interes', 'monto'])
         if a_mora + a_int + a_cap <= 0:
             continue
         DetallePago.objects.create(pago=pago, cuota=cuota, mora=a_mora, interes=a_int, capital=a_cap)
@@ -543,7 +586,7 @@ def registrar_pago(prestamo, monto, medio, usuario, monto_recibido=None,
 
     pago.mora_pagada, pago.interes_pagado, pago.capital_pagado = tot_mora, tot_int, tot_cap
     pago.congela_mora = congela
-    pago.saldo_despues = ec.total_adeudado - monto
+    pago.saldo_despues = ec.total_adeudado - monto - ahorro
     pago.save()
 
     if pago.saldo_despues <= CERO and not prestamo.cuotas.exclude(fecha_pago_total__isnull=False).exists():
@@ -571,6 +614,11 @@ def anular_pago(pago, usuario, motivo):
     )
     if not (usuario.es_admin or es_gerente_sede):
         raise ValidationError('Solo el gerente de la agencia o el administrador pueden anular pagos.')
+    if pago.medio == Pago.EFECTIVO:
+        from .operaciones import efectivo
+        j = JornadaCaja.objects.filter(agencia=pago.agencia, fecha=pago.fecha).first()
+        if j and pago.monto > efectivo(j):
+            raise ValidationError('El retiro dejaría la caja sin fondos. Reponga efectivo antes de anular.')
     motivo = (motivo or '').strip()
     if len(motivo) < 10:
         raise ValidationError('Indique un motivo detallado (mínimo 10 caracteres).')
@@ -582,6 +630,10 @@ def anular_pago(pago, usuario, motivo):
             f'para mantener la integridad del cálculo de mora y cuotas.'
         )
 
+    for c in prestamo.cuotas.filter(pk__in=pago.intereses_previos.keys()):
+        c.interes = Decimal(pago.intereses_previos[str(c.pk)])
+        c.monto = c.capital + c.interes
+        c.save(update_fields=['interes', 'monto'])
     for det in pago.detalles.select_related('cuota'):
         c = det.cuota
         c.mora_pagada = max(c.mora_pagada - det.mora, CERO)
@@ -628,7 +680,7 @@ def mensaje_cuota(cuota, total, tipo, config):
     return f'Estimado(a) {c.nombres}, {txt} Préstamo {cuota.prestamo.codigo}. {config.nombre_empresa}.'
 
 
-def generar_notificaciones(fecha=None, enviar_correo=True):
+def generar_notificaciones(fecha=None, enviar_correo=True, agencia=None):
     """Crea avisos (en sistema y por correo) para cuotas próximas, de hoy y vencidas.
     Pensado para ejecutarse una vez al día. Es idempotente por (cuota, tipo, fecha)."""
     config = Configuracion.obtener()
@@ -637,6 +689,8 @@ def generar_notificaciones(fecha=None, enviar_correo=True):
     prestamos = (Prestamo.objects.filter(estado=Prestamo.ACTIVO)
                  .select_related('cliente')
                  .prefetch_related('pagos', 'cuotas__detalles'))
+    if agencia is not None:
+        prestamos = prestamos.filter(agencia=agencia)
     aviso = fecha + timedelta(days=config.dias_aviso_previo)
     for prestamo in prestamos:
         ec = estado_cuenta(prestamo, fecha)
@@ -660,6 +714,6 @@ def generar_notificaciones(fecha=None, enviar_correo=True):
             creadas += int(nueva)
     if enviar_correo:
         from .correo import enviar_pendientes
-        enviar_pendientes()
+        enviar_pendientes(agencia=agencia)
     return creadas
 

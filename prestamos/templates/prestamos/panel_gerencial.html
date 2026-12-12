@@ -32,6 +32,22 @@
   </div></div>
 </div>
 
+<div class="card p-3 mb-4">
+  <h5>Origen de la recaudación acumulada</h5>
+  <div class="row g-2 mb-2">
+    <div class="col-md-3">Capital recuperado<br><b>{{ kpis.capital_recuperado|soles }}</b></div>
+    <div class="col-md-3">Interés cobrado<br><b>{{ kpis.interes_cobrado|soles }}</b></div>
+    <div class="col-md-3">Mora cobrada<br><b>{{ kpis.mora_cobrada|soles }}</b></div>
+    <div class="col-md-3">En bóvedas de sede<br><b>{{ kpis.boveda|soles }}</b></div>
+  </div>
+  <details open><summary>Participación por sede en la cobranza</summary>
+  {% for f in filas %}<div class="row mt-2 align-items-center">
+    <div class="col-3">{{ f.agencia }}</div>
+    <div class="col-5"><progress class="w-100" max="100" value="{% widthratio f.recaudado kpis.recaudado 100 %}" aria-label="Participación de {{ f.agencia }}"></progress></div>
+    <div class="col-4 text-end">{{ f.recaudado|soles }} · {% widthratio f.recaudado kpis.recaudado 100 %}%</div>
+  </div>{% endfor %}</details>
+  <small class="text-muted mt-2">Las bóvedas excluyen fondos en tránsito y cajas abiertas. La cobranza se atribuye a la sede que recibió el pago.</small>
+</div>
 <div class="card">
   <div class="card-header bg-white"><b>Indicadores por Agencia</b></div>
   <div class="table-responsive"><table class="table table-sm table-hover mb-0 align-middle">

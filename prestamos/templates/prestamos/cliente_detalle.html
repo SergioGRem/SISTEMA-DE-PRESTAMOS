@@ -8,7 +8,14 @@
     <dl class="row small mb-0">
       <dt class="col-5">Cupo disponible</dt><dd class="col-7">{{ cliente.cupo_disponible|soles }}</dd>
       <dt class="col-5">{{ cliente.tipo_documento }}</dt><dd class="col-7">{{ cliente.documento }}</dd>
-      <dt class="col-5">Nacimiento</dt><dd class="col-7">{{ cliente.fecha_nacimiento|date:"d/m/Y" }} ({{ edad }} años)</dd>
+      {% if cliente.exceso_cupo %}<dd class="col-12 alert alert-danger">Exceso de cupo {{ cliente.exceso_cupo|soles }} · Nuevas solicitudes bloqueadas.</dd>{% endif %}
+      {% if cliente.empresa %}<dt class="col-5">Representante</dt><dd class="col-7">{{ cliente.nombres }} {{ cliente.apellido_paterno }} {{ cliente.apellido_materno }} · {{ cliente.dni_representante }}</dd>
+      <dt class="col-5">Poderes</dt><dd class="col-7">{{ cliente.poderes|default:"Por verificar" }}</dd>{% endif %}
+      <dt class="col-5">Nacimiento {% if cliente.empresa %}del representante{% endif %}</dt><dd class="col-7">{{ cliente.fecha_nacimiento|date:"d/m/Y" }} ({{ edad }} años)</dd>
+      <dt class="col-5">Actividad</dt><dd class="col-7">{{ cliente.actividad|default:"Sin declarar" }}</dd>
+      <dt class="col-5">Origen</dt><dd class="col-7">{{ cliente.origen_ingresos|default:"Sin declarar" }}</dd>
+      <dt class="col-5">Ingresos / gastos</dt><dd class="col-7">{{ cliente.ingresos|soles }} / {{ cliente.gastos|soles }}</dd>
+      <dt class="col-5">Margen declarado</dt><dd class="col-7">{{ cliente.margen|soles }}</dd>
       <dt class="col-5">Celular</dt><dd class="col-7">{{ cliente.celular }}</dd>
       <dt class="col-5">Correo</dt><dd class="col-7">{{ cliente.email|default:"-" }}</dd>
       <dt class="col-5">Dirección</dt><dd class="col-7">{{ cliente.direccion }}</dd>

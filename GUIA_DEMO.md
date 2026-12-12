@@ -24,13 +24,13 @@ Si Windows tiene varias interfaces, consulta `ipconfig` y agrega `-IP` seguido d
 1. Copia a tu Android 8 o superior el APK incluido en `android/build` y el archivo privado `.demo-local/vincular-android.json` generado por tu PC. Transfiere este último directamente al teléfono del titular.
 2. Instala y abre **Avisos Costa Norte**. Usa **Importar vinculación de la PC**, selecciona el JSON y autoriza el acceso a las notificaciones. La app filtra los mensajes de ingreso de S/ 1 de Yape. Si no reconoce el formato, el cobro queda pendiente. Puedes revocar el acceso en Ajustes y desvincular la PC en la app.
 3. Entra en la web con el administrador académico indicado en README.md. En **Empresa, SUNAT y Yape**, carga el QR auténtico, el titular y el número receptor. Si vas a usar el flujo de caja, registra también las firmas del cajero y del gerente en **Firmas del equipo**.
-4. Entra como cajero de Trujillo. Abre un préstamo vigente, elige **Registrar pago**, introduce el importe académico y selecciona **Yape**. Cada operación de este entorno solicita S/ 1 real, independientemente del importe académico.
+4. Sigue la [apertura desde Tesorería](MANUAL_COSTA_NORTE.md). Como cajero de Trujillo, recibe el fondo, abre un préstamo vigente, elige **Registrar pago**, introduce el importe académico y selecciona **Yape**. Cada operación de Yape en este entorno solicita S/ 1 real, independientemente del importe académico.
 5. El pagador escanea el QR en Yape e ingresa S/ 1. Coteja el movimiento en la app receptora, selecciona el aviso por nombre y hora en Django, escribe el número de operación y confirma. El sistema conserva el identificador utilizado e impide una segunda asignación.
 6. Abre el recibo. Desde otro celular en el mismo Wi-Fi, usa la cámara para escanear el QR de verificación. Revisa el importe de Yape, el académico y el estado. Fuera de esa red se requiere configurar una URL pública de verificación.
 
 ## Lectura del arqueo
 
-Si aplicas S/ 600 y el pagador envía S/ 1, la caja, el cierre firmado y gerencia suman S/ 600 académicos. El abono real figura por separado en la conciliación de Yape y el recibo muestra ambos importes. El efectivo esperado solo incluye fondo inicial, cobros vigentes en efectivo, entradas y retiros. Una anulación quita los S/ 600 del total y conserva el movimiento de S/ 1 para conciliar. No devuelve dinero al pagador ni habilita reutilizar su aviso u operación.
+Si aplicas S/ 600 y el pagador envía S/ 1, la caja, el cierre firmado y gerencia suman S/ 600 académicos. El abono real figura por separado en la conciliación de Yape y el recibo muestra ambos importes. Al fondo inicial se suman los cobros vigentes en efectivo y entradas. Se descuentan retiros y desembolsos en efectivo. Una anulación quita los S/ 600 del total y conserva el movimiento de S/ 1 para conciliar. No devuelve dinero al pagador ni habilita reutilizar su aviso u operación.
 
 La mora del 1 % diario es un supuesto de clase. No usar estos parámetros para préstamos reales. Consulta la auditoría en AUDITORIA_COSTA_NORTE.md.
 

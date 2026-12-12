@@ -2,7 +2,15 @@
 <h3>Documento tributario · {{ pago.numero_comprobante }}</h3>
 <p>Capital {{ pago.capital_pagado|soles }} · Interés {{ pago.interes_pagado|soles }} · Mora {{ pago.mora_pagada|soles }}</p>
 {% if fiscal %}<p>{{ fiscal.numero }} · {{ fiscal.importe|soles }} · Cotejado por {{ fiscal.usuario }}</p><a href="?xml=1">Descargar XML original</a>
-{% elif demo %}<p>Cartera académica. El recibo identifica los importes de la demostración.</p>
+{% elif demo %}
+<div class="card p-3">
+  <h5>Conciliación de prueba · Sin validez fiscal</h5>
+  <p>Cuota aplicada {{ pago.monto|soles }}{% if pago.importe_real_demo %} · Yape real {{ pago.cobrado|soles }}{% endif %}</p>
+  <p>El ejercicio ilustra una {% if pago.prestamo.cliente.tipo_documento == 'RUC' %}factura{% else %}boleta{% endif %}. Un responsable debe confirmar el documento y los conceptos gravados antes de una emisión real.</p>
+  {% if pago.anulado %}<p class="alert alert-warning">Aplicación anulada. Si hubo una emisión previa, evaluar su corrección por separado.</p>{% endif %}
+  <p>El archivo interno carece de firma, formato UBL validado y respuesta de SUNAT. No lo envíes a un emisor electrónico.</p>
+  <div><a class="btn btn-outline-primary" href="?borrador=1">Descargar simulación XML</a></div>
+</div>
 {% else %}<p>Emita el comprobante que corresponda al concepto tributario de la operación en SUNAT SOL. Luego compruebe su validez y adjunte el XML emitido.</p>
 <p><a href="https://www.sunat.gob.pe/sol.html" target="_blank" rel="noopener">Acceder a SUNAT SOL</a> · <a href="https://e-consulta.sunat.gob.pe/ol-ti-itconsvalicpe/ConsValiCpe.htm" target="_blank" rel="noopener">Consultar validez</a></p>
 <form method="post" enctype="multipart/form-data" class="card p-3">{% csrf_token %}

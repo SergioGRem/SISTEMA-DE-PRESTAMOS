@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 from xml.sax.saxutils import escape
 
 import qrcode
+from django.conf import settings
 from reportlab.lib import colors
 from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
 from reportlab.lib.pagesizes import A4
@@ -48,6 +49,8 @@ def _tabla(datos, anchos, cabecera=True):
 
 def _encabezado(config, titulo):
     return [
+        *([Paragraph('<b>DEMOSTRACIÓN ACADÉMICA · EMPRESA FICTICIA</b>', CENTRO)]
+          if getattr(settings, 'YAPE_DEMO', False) else []),
         Paragraph(f'<b>{escape(config.nombre_empresa)}</b>', CENTRO),
         Paragraph(f'RUC {escape(config.ruc)} - {escape(config.direccion_empresa)}', CENTRO),
         Spacer(1, 4 * mm),
@@ -91,7 +94,7 @@ def _datos_prestamo(prestamo):
 def pdf_contrato(prestamo):
     config = Configuracion.obtener()
     c = prestamo.cliente
-    el = _encabezado(config, f'CONTRATO DE PRÉSTAMO PERSONAL N° {prestamo.codigo}')
+    el = _encabezado(config, f'CONTRATO DE MUTUO DINERARIO N° {prestamo.codigo}')
     el.append(Paragraph(
         f'Conste por el presente documento el contrato de préstamo que celebran, de una parte, '
         f'<b>{escape(config.nombre_empresa)}</b>, con RUC {escape(config.ruc)}, a través de su agencia '
@@ -103,6 +106,23 @@ def pdf_contrato(prestamo):
         f'en los términos siguientes:', JUST))
     el.append(Paragraph('Condiciones del préstamo', SUB))
     el.append(_datos_prestamo(prestamo))
+    if getattr(settings, 'YAPE_DEMO', False):
+        from .documentos import condiciones
+        base, plan, tasa = condiciones(prestamo)
+        total = sum(f['monto'] for f in plan)
+        el.append(Paragraph(
+            f'Fecha base {_fecha(base)} · TCEA estimada {tasa}% · Total programado {_soles(total)}. '
+            'Flujos en soles, base 360, sin seguros, comisiones ni gastos. Revisar la hoja resumen antes de firmar.', NORMAL))
+        el.append(Paragraph('Condiciones específicas del ejercicio académico', SUB))
+        for texto in (
+            'La firma documenta la aprobación. La entrega simulada se acredita por constancia independiente y activa el cronograma. Cada parte conserva un ejemplar.',
+            'El límite conjunto es S/ 10 000 por titular. Cada préstamo pendiente, activo o judicial reserva todo su importe hasta su rechazo o cancelación total.',
+            'La imputación sigue el orden de vencimiento y cubre mora, interés y capital. La tasa de mora es un supuesto didáctico. El abono vencido suspende la mora desde el día siguiente hasta fin de mes.',
+            'El adelanto paga cuotas programadas. El prepago a capital cubre lo exigible y el interés devengado, reduce el plazo y descuenta intereses futuros sin penalidad.',
+            'Se admiten efectivo, transferencia y Yape académicos. En Yape solo se recibe S/ 1 real por operación. La aplicación académica se muestra por separado y no acredita una deuda real.',
+            'Las condiciones se conservan con el expediente. Revisar los datos de contacto, el origen declarado de los recursos y la información de privacidad. No se suscribe pagaré ni se autoriza intermediación en esta simulación.',
+        ):
+            el.append(Paragraph(texto, JUST))
     el.append(Paragraph('Términos y Condiciones', SUB))
     texto_tyc = prestamo.tyc_texto or config.terminos_condiciones or ''
     for parrafo in texto_tyc.split('\n'):
@@ -159,7 +179,15 @@ def pdf_cronograma(prestamo):
     el = _encabezado(config, f'CRONOGRAMA DE PAGOS - {prestamo.codigo}')
     el.append(_datos_prestamo(prestamo))
     el.append(Spacer(1, 4 * mm))
-    el.append(_tabla_cronograma(prestamo))
+    if prestamo.pagos.filter(prepago=True, anulado=False).exists():
+        el.append(Paragraph('Saldo pendiente después de prepagos · Sin mora', SUB))
+        filas = [['N°', 'Vencimiento', 'Capital', 'Interés', 'Cuota pendiente']]
+        for i in estado_cuenta(prestamo).cuotas:
+            filas.append([i.cuota.numero, _fecha(i.cuota.fecha_vencimiento), _soles(i.capital_pendiente),
+                          _soles(i.interes_pendiente), _soles(i.pendiente)])
+        el.append(_tabla(filas, [12*mm, 38*mm, 40*mm, 40*mm, 42*mm]))
+    else:
+        el.append(_tabla_cronograma(prestamo))
     el.append(Spacer(1, 4 * mm))
     el.append(Paragraph(
         f'Las cuotas no pagadas a su vencimiento generan mora de {prestamo.mora_diaria}% diario sobre el '
@@ -211,6 +239,8 @@ def pdf_comprobante(pago, url_verificacion=''):
     if pago.importe_real_demo:
         lineas[0] = f'<b>DEMOSTRACIÓN · Yape real: {_soles(pago.cobrado)}</b>'
         lineas.append(f'Aplicado a cartera académica: {_soles(pago.monto)}')
+    if pago.prepago:
+        lineas.append(f'Prepago · Interés descontado: {_soles(pago.ahorro_interes)}')
     if pago.medio == 'EFECTIVO':
         lineas += [f'Recibido: {_soles(pago.monto_recibido or 0)}', f'Vuelto: {_soles(pago.vuelto or 0)}']
     else:
@@ -246,6 +276,11 @@ def pdf_cierre_caja(fecha, agencia, resumen, por_cajero, pagos, emitido_por, jor
         el.append(_tabla([['Fondo inicial','Esperado','Contado','Diferencia'],
                           [_soles(jornada.inicial),_soles(jornada.esperado),_soles(jornada.contado),_soles(jornada.diferencia)]],[43*mm]*4))
         el.append(Paragraph('Origen del fondo: '+escape(jornada.origen),NORMAL))
+        if jornada.desglose:
+            el.append(Paragraph('Conteo · ' + ' / '.join(
+                f'{n} × S/ {v}' for v, n in jornada.desglose.items()), NORMAL))
+        if jornada.observacion:
+            el.append(Paragraph('Observación · ' + escape(jornada.observacion), NORMAL))
         for mov in jornada.movimientos.all():
             el.append(Paragraph(escape(mov.motivo)+' · '+_soles(mov.monto), NORMAL))
     if resumen['demo']:

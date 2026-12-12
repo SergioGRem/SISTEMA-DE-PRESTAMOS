@@ -10,6 +10,8 @@ if (!$IP) {
     if ($IPs.Count -ne 1) {throw 'Indique la IPv4 de la PC en Wi-Fi usando -IP (consulte ipconfig).'}
     $IP=$IPs[0].IPAddressToString
 }
+$ocupados=@([Net.NetworkInformation.IPGlobalProperties]::GetIPGlobalProperties().GetActiveTcpListeners() | Where-Object { $_.Port -in @($Puerto,8091,8443) })
+if ($ocupados.Count) { throw "Puerto ocupado ($($ocupados.Port -join ', ')). Compruebe si la demo ya esta abierta antes de iniciar otra instancia." }
 $env:DJANGO_SETTINGS_MODULE='config.demo'
 $env:PUBLIC_BASE_URL="http://${IP}:8091"
 & $python manage.py migrate --noinput

@@ -8,37 +8,49 @@
       <span class="badge {% if ec.color == 'rojo' %}bg-danger{% elif p.estado == 'JUDICIAL' %}bg-dark{% elif p.estado == 'PAGADO' %}bg-secondary{% elif p.estado == 'PENDIENTE' %}bg-warning text-dark{% else %}bg-success{% endif %}">
         {% if ec %}{{ ec.estado_texto }}{% else %}{{ p.get_estado_display }}{% endif %}</span></h4>
     <div class="text-muted small mt-1">
-      <i class="bi bi-person-vcard me-1"></i><a href="{% url 'cliente_detalle' p.cliente.pk %}" class="fw-semibold text-decoration-none">{{ p.cliente.nombre_completo }}</a>
+      <i class="bi bi-person-vcard me-1"></i>{% if local %}<a href="{% url 'cliente_detalle' p.cliente.pk %}" class="fw-semibold text-decoration-none">{{ p.cliente.nombre_completo }}</a>{% else %}{{ p.cliente.nombre_completo }}{% endif %}
       · {{ p.cliente.tipo_documento }} {{ p.cliente.documento }} · <i class="bi bi-geo-alt me-1"></i>Agencia {{ p.agencia }}
     </div>
   </div>
   <div class="d-flex flex-wrap gap-2 no-print">
     {% if puede_pagar %}<a class="btn btn-primary fw-semibold" href="{% url 'pago_nuevo' p.pk %}"><i class="bi bi-cash-coin me-1"></i>Registrar pago</a>{% endif %}
-    <a class="btn btn-outline-dark" target="_blank" href="{% url 'contrato_pdf' p.pk %}"><i class="bi bi-file-earmark-pdf me-1"></i>Contrato PDF</a>
+    {% if local %}<a class="btn btn-outline-dark" target="_blank" href="{% url 'contrato_pdf' p.pk %}"><i class="bi bi-file-earmark-pdf me-1"></i>Contrato PDF</a>
     {% if ec %}<a class="btn btn-outline-secondary" target="_blank" href="{% url 'cronograma_pdf' p.pk %}"><i class="bi bi-table me-1"></i>Cronograma PDF</a>{% endif %}
     {% if whatsapp %}<a class="btn btn-success" target="_blank" href="{{ whatsapp }}"><i class="bi bi-whatsapp me-1"></i>Recordar cuota</a>{% endif %}
     {% if p.ejemplar_firmado %}<a class="btn btn-outline-primary" href="{% url 'contrato_pdf' p.pk %}?original=1">Descargar ejemplar firmado</a>{% endif %}
+    {% endif %}
     {% if puede_firmar %}
       <form method="post" enctype="multipart/form-data" action="{% url 'prestamo_firmar' p.pk %}"
-            data-confirm-title="Firmar Contrato y Desembolsar"
-            data-confirm="¿Confirma estampar su firma registrada de gerente en el contrato <b>{{ p.codigo }}</b>, desembolsar <b>{{ p.monto|soles }}</b> y generar el cronograma oficial de <b>{{ p.plazo_meses }} cuotas</b>?">{% csrf_token %}
-        {% if p.requiere_ejemplar %}<label class="d-block small">Ejemplar completo firmado por ambas partes (PDF)<input type="file" class="form-control" name="ejemplar" accept="application/pdf" required></label>{% endif %}
-        <button class="btn btn-warning fw-semibold"><i class="bi bi-pen-fill me-1"></i>Firmar contrato y desembolsar</button></form>
+            data-confirm-title="Aprobar y firmar contrato"
+            data-confirm="¿Confirma la firma de {{ p.codigo }} por {{ p.monto|soles }}? La entrega se registra después en caja.">{% csrf_token %}
+        <label class="d-block small">Ejemplar completo firmado por ambas partes (PDF)<input type="file" class="form-control" name="ejemplar" accept="application/pdf" required></label>
+        <button class="btn btn-warning fw-semibold">Aprobar y firmar</button></form>
+    {% endif %}
+    {% if puede_entregar %}
+      <form method="post" action="{% url 'prestamo_entregar' p.pk %}" data-confirm="¿Registrar la entrega de {{ p.monto|soles }} y descontarla de la caja académica de hoy?">{% csrf_token %}
+        <button class="btn btn-primary">Confirmar desembolso académico · {{ p.monto|soles }}</button>
+      </form>
     {% endif %}
     {% if puede_rechazar %}<a class="btn btn-outline-danger" href="{% url 'prestamo_rechazar' p.pk %}"><i class="bi bi-x-circle me-1"></i>Rechazar</a>{% endif %}
     {% if puede_judicial %}<a class="btn btn-dark" href="{% url 'prestamo_judicial' p.pk %}"><i class="bi bi-hammer me-1"></i>Enviar a judicial</a>{% endif %}
   </div>
 </div>
 
+{% if documentos %}<details class="card p-3 mb-3 no-print">
+  <summary class="fw-semibold">Expediente académico · Documentos PDF</summary>
+  <div class="d-flex flex-wrap gap-2 mt-3">{% for tipo,nombre in documentos.items %}
+    <a target="_blank" class="btn btn-sm btn-outline-primary" href="{% url 'documento' p.pk tipo %}">{{ nombre }}</a>
+  {% endfor %}</div>
+</details>{% endif %}
 <div class="row g-3 mb-3">
   <div class="col-md-6 col-xl-4"><div class="card p-3 h-100">
     <h6 class="fw-bold text-primary"><i class="bi bi-file-text me-1"></i>Condiciones Pactadas</h6>
     <dl class="row small mb-0">
       <dt class="col-6">Capital prestado</dt><dd class="col-6 fw-semibold">{{ p.monto|soles }}</dd>
       <dt class="col-6">Tasa Efectiva Anual</dt><dd class="col-6">{{ p.tea }}% (Francés)</dd>
-      <dt class="col-6">Plazo</dt><dd class="col-6">{{ p.plazo_meses }} cuotas / {{ p.dias_entre_cuotas }} días</dd>
+      <dt class="col-6">Plazo</dt><dd class="col-6">{{ p.plazo_meses }} cuotas {% if p.mes_calendario %}mensuales{% else %}cada {{ p.dias_entre_cuotas }} días{% endif %}</dd>
       <dt class="col-6">Cuota fija</dt><dd class="col-6 fw-semibold">{{ p.cuota_fija|soles }}</dd>
-      <dt class="col-6">Fecha desembolso</dt><dd class="col-6">{{ p.fecha_prestamo|date:"d/m/Y"|default:"(al firmar)" }}</dd>
+      <dt class="col-6">Fecha desembolso</dt><dd class="col-6">{{ p.fecha_prestamo|date:"d/m/Y"|default:"Pendiente" }}</dd>
       <dt class="col-6">Penalidad mora</dt><dd class="col-6">{{ p.mora_diaria }}% diario</dd>
       <dt class="col-6">Registrado por</dt><dd class="col-6">{{ p.registrado_por }}</dd>
       <dt class="col-6">Firmado por</dt><dd class="col-6">{{ p.gerente_firmante|default:"-" }}</dd>
@@ -54,7 +66,7 @@
       <dt class="col-6">Mora pendiente</dt><dd class="col-6 text-danger fw-semibold">{{ ec.mora_pendiente|soles }}</dd>
       <dt class="col-6">Días de atraso</dt><dd class="col-6">{{ ec.dias_atraso }} días</dd>
       <dt class="col-6">Exigible hoy</dt><dd class="col-6 fw-bold">{{ ec.a_pagar_hoy|soles }}</dd>
-      <dt class="col-6">Total para cancelar</dt><dd class="col-6 fw-bold text-dark">{{ ec.total_adeudado|soles }}</dd>
+      <dt class="col-6">Saldo programado</dt><dd class="col-6 fw-bold text-dark">{{ ec.total_adeudado|soles }}</dd>
     </dl>
   </div></div>
   {% endif %}
@@ -68,8 +80,8 @@
   <div class="col-md-6 col-xl-4"><div class="card p-3 h-100 border-danger"><h6 class="text-danger fw-bold">Solicitud Rechazada</h6><p class="small mb-0">{{ p.motivo_rechazo }}</p></div></div>
   {% elif p.estado == 'PENDIENTE' %}
   <div class="col-md-6 col-xl-4"><div class="card p-3 h-100 border-warning bg-warning bg-opacity-10">
-    <h6 class="fw-bold"><i class="bi bi-hourglass-split me-1"></i>Pendiente de Firma Gerencial</h6>
-    <p class="small mb-0">Por regla del negocio, el cronograma de pagos no existe hasta que el gerente de la agencia <b>{{ p.agencia }}</b> firme y desembolse el préstamo.</p>
+    <h6 class="fw-bold">{% if p.fecha_firma %}Firmado · Pendiente de entrega{% else %}Pendiente de aprobación y firma{% endif %}</h6>
+    <p class="small mb-0">El cronograma se activa cuando el cajero responsable de {{ p.agencia }} confirma la entrega. El cupo ya está reservado.</p>
   </div></div>
   {% endif %}
 </div>

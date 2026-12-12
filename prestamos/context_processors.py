@@ -1,4 +1,5 @@
 import sys
+from django.conf import settings
 
 from django.core.cache import cache
 
@@ -36,6 +37,7 @@ def sistema(request):
                 cache.set(key, pendientes, 60)
     return {
         'config': config,
+        'demo_academica': getattr(settings, 'YAPE_DEMO', False),
         'fecha_sistema': hoy(config),
         'pendientes_firma': pendientes,
     }

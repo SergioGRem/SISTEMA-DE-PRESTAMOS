@@ -18,6 +18,19 @@ from .models import Agencia, JornadaCaja, MovimientoCaja, Pago, Usuario
 from .permisos import rol_requerido
 from .servicios import hoy
 
+DENOMINACIONES = ('200', '100', '50', '20', '10', '5', '2', '1', '0.50', '0.20', '0.10')
+
+
+def conteo(datos):
+    cantidades = {}
+    for valor in DENOMINACIONES:
+        n = datos.get('unidades_' + valor) or '0'
+        if not n.isascii() or not n.isdigit() or len(n) > 7:
+            raise ValidationError('Revise las cantidades de billetes y monedas.')
+        if int(n):
+            cantidades[valor] = int(n)
+    return cantidades, sum((Decimal(v) * n for v, n in cantidades.items()), Decimal('0.00'))
+
 
 @rol_requerido(Usuario.GERENTE)
 def equipo(request, pk=None):
@@ -41,8 +54,14 @@ class ImporteForm(forms.Form):
     motivo = forms.CharField(max_length=180, required=False)
 
 
+def cobros(jornada):
+    if hasattr(jornada, 'remesa'):
+        return jornada.cobros.all()
+    return Pago.objects.filter(agencia=jornada.agencia, fecha=jornada.fecha)
+
+
 def efectivo(jornada):
-    pagos = Pago.objects.filter(agencia=jornada.agencia, fecha=jornada.fecha, medio=Pago.EFECTIVO, anulado=False)
+    pagos = cobros(jornada).filter(medio=Pago.EFECTIVO, anulado=False)
     ingresos = sum((p.monto for p in pagos),Decimal('0'))
     ajustes = sum((m.monto for m in jornada.movimientos.all()),Decimal('0'))
     return jornada.inicial + ingresos + ajustes
@@ -63,7 +82,7 @@ def imagen_firma(usuario):
 def acta(jornada, gerente):
     from .pdf import pdf_cierre_caja
     from .views import resumen_pagos
-    pagos = list(Pago.objects.filter(agencia=jornada.agencia,fecha=jornada.fecha).select_related(
+    pagos = list(cobros(jornada).select_related(
         'usuario','prestamo__cliente').order_by('fecha_hora_registro'))
     resumen,cajeros = resumen_pagos(pagos)
     return pdf_cierre_caja(jornada.fecha,jornada.agencia,resumen,cajeros,pagos,gerente,
@@ -89,17 +108,26 @@ def jornada(request, agencia_id):
                         raise ValidationError('Ingrese un importe válido con hasta dos decimales.')
                     monto = form.cleaned_data['monto']
                     motivo = form.cleaned_data['motivo']
-                if accion == 'abrir' and not j and monto > 0 and motivo:
-                    j = JornadaCaja.objects.create(agencia=ag,fecha=fecha,inicial=monto,origen=motivo,responsable=u)
-                elif not j:
-                    raise ValidationError('La apertura requiere un fondo positivo y su origen.')
+                if not j:
+                    raise ValidationError('Reciba la entrega del gerente en Tesorería para abrir la caja.')
                 elif accion in ('entrada','salida') and j.contado is None and monto > 0 and motivo:
+                    from .tesoreria import saldo
+                    if not (u.es_admin or u.es_gerente):
+                        raise ValidationError('El movimiento requiere autorización de gerencia.')
+                    if accion == 'entrada' and monto > saldo(ag):
+                        raise ValidationError('La sede no tiene efectivo suficiente.')
                     if accion == 'salida' and monto > efectivo(j):
                         raise ValidationError('El retiro supera el efectivo disponible.')
                     MovimientoCaja.objects.create(jornada=j,usuario=u,motivo=motivo,monto=monto if accion=='entrada' else -monto)
                 elif accion == 'rendir' and j.contado is None and u.pk==j.responsable_id:
                     j.firma_caja = imagen_firma(u)
                     j.esperado = efectivo(j)
+                    j.desglose, suma = conteo(request.POST)
+                    if suma != monto:
+                        raise ValidationError('El conteo por denominaciones no coincide con el importe.')
+                    j.observacion = motivo
+                    if monto != j.esperado and len(motivo) < 10:
+                        raise ValidationError('Justifique la diferencia con al menos 10 caracteres.')
                     j.contado = monto
                     j.rendido = timezone.now()
                     j.save()
@@ -117,10 +145,10 @@ def jornada(request, agencia_id):
         return redirect('jornada',ag.pk)
     j = JornadaCaja.objects.filter(agencia=ag,fecha=fecha).first()
     from .views import resumen_pagos
-    pagos = Pago.objects.filter(agencia=ag, fecha=fecha).select_related('usuario')
+    pagos = (cobros(j) if j else Pago.objects.none()).select_related('usuario')
     resumen, _ = resumen_pagos(pagos)
     return render(request, 'prestamos/jornada.html', {
-        'ag': ag, 'j': j, 'fecha': fecha, 'resumen': resumen,
+        'ag': ag, 'j': j, 'fecha': fecha, 'resumen': resumen, 'denominaciones': DENOMINACIONES,
         'esperado': (j.esperado if j.rendido else efectivo(j)) if j else None,
     })
 

@@ -8,7 +8,7 @@
     plazo {{ config.plazo_minimo }} a {{ config.plazo_maximo }} meses ·
     monto mínimo S/ {{ config.monto_minimo_vigente }}{% if config.monto_maximo and not config.modo_pruebas %} · máximo S/ {{ config.monto_maximo }}{% endif %} ·
     mora {{ config.mora_diaria }}% diario.
-    Los campos con <span class="text-danger fw-bold">*</span> son obligatorios. El cronograma oficial se genera únicamente cuando el gerente firma.
+    Los campos con <span class="text-danger fw-bold">*</span> son obligatorios. El cronograma oficial se genera al confirmar el desembolso.
   </p>
   <form method="post" novalidate>{% csrf_token %}
     {% include 'prestamos/_errores_form.html' %}
@@ -36,8 +36,8 @@
       <b>Referencia informativa previa (TEA {{ config.tea }}%):</b>
       Cuota fija aprox.: <b>S/ <span id="est-cuota">-</span></b> ·
       Intereses totales: S/ <span id="est-int">-</span> ·
-      Total a devolver: S/ <span id="est-tot">-</span>
-      <div class="text-muted" style="font-size:.78rem">Nota: Este cálculo es solo informativo en ventanilla. El cronograma no existe hasta que el préstamo se registre y sea firmado por el gerente.</div>
+      Total a devolver: S/ <span id="est-tot">-</span> · TCEA estimada <span id="est-tcea">-</span>% (base 360, sin cargos adicionales)
+      <div class="text-muted" style="font-size:.78rem">Cálculo informativo. El cronograma se activa después de la firma y la entrega en caja.</div>
     </div>
 
     <label class="form-label fw-semibold">Términos y Condiciones del Contrato</label>
@@ -84,12 +84,14 @@
     const m = inpMonto.value, p = inpPlazo.value;
     if (!m || !p) { panelEst.classList.add('d-none'); return; }
     try {
-      const r = await fetch(`{% url 'api_cuota_estimada' %}?monto=${encodeURIComponent(m)}&plazo=${encodeURIComponent(p)}`);
+      const fecha = document.getElementById('id_fecha_prestamo')?.value || '';
+      const r = await fetch(`{% url 'api_cuota_estimada' %}?monto=${encodeURIComponent(m)}&plazo=${encodeURIComponent(p)}&fecha=${encodeURIComponent(fecha)}`);
       const d = await r.json();
       if (d.ok) {
         document.getElementById('est-cuota').textContent = d.cuota;
         document.getElementById('est-int').textContent = d.total_intereses;
         document.getElementById('est-tot').textContent = d.total_pagar;
+        document.getElementById('est-tcea').textContent = d.tcea;
         panelEst.classList.remove('d-none');
       } else {
         panelEst.classList.add('d-none');
@@ -100,6 +102,7 @@
   inpDni.addEventListener('input', verificarDni);
   inpMonto.addEventListener('input', calcularEstimado);
   inpPlazo.addEventListener('input', calcularEstimado);
+  document.getElementById('id_fecha_prestamo')?.addEventListener('change', calcularEstimado);
   if (inpDni.value) verificarDni();
   if (inpMonto.value && inpPlazo.value) calcularEstimado();
 </script>

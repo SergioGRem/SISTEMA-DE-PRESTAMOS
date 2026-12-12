@@ -131,6 +131,21 @@ class Usuario(AbstractUser):
 
 
 class Cliente(models.Model):
+    actividad = models.CharField('Actividad económica u ocupación', max_length=120, blank=True)
+    ingresos = models.DecimalField('Ingresos mensuales declarados', max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
+    gastos = models.DecimalField('Gastos mensuales y otras deudas', max_digits=12, decimal_places=2, null=True, blank=True, validators=[MinValueValidator(0)])
+    origen_ingresos = models.CharField('Origen de ingresos declarado', max_length=200, blank=True)
+    poderes = models.CharField('Referencia de facultades de representación', max_length=150, blank=True)
+
+    @property
+    def empresa(self):
+        return len(self.dni) == 11 and self.dni.startswith('20')
+
+    @property
+    def margen(self):
+        if self.ingresos is not None and self.gastos is not None:
+            return self.ingresos - self.gastos
+
     dni = models.CharField('Documento', max_length=11, unique=True, validators=[RegexValidator(r'^(?:[0-9]{8}|[0-9]{11})$')])
     ruc_personal = models.CharField(max_length=11, blank=True, default='')
     razon_social = models.CharField(max_length=150, blank=True, default='')
@@ -160,10 +175,17 @@ class Cliente(models.Model):
         ordering = ['apellido_paterno', 'apellido_materno', 'nombres']
 
     @property
-    def cupo_disponible(self):
-        usado = self.prestamos.filter(estado__in=Prestamo.ESTADOS_ABIERTOS).aggregate(
+    def cupo_ocupado(self):
+        return self.prestamos.filter(estado__in=Prestamo.ESTADOS_ABIERTOS).aggregate(
             total=models.Sum('monto', default=Decimal('0.00')))['total']
-        return max(Decimal('0.00'), Decimal('10000.00') - usado)
+
+    @property
+    def cupo_disponible(self):
+        return max(Decimal('0.00'), Decimal('10000.00') - self.cupo_ocupado)
+
+    @property
+    def exceso_cupo(self):
+        return max(Decimal('0.00'), self.cupo_ocupado - Decimal('10000.00'))
 
     @property
     def nombre_completo(self):
@@ -275,6 +297,10 @@ class Cuota(models.Model):
 
 
 class Pago(models.Model):
+    prepago = models.BooleanField(default=False)
+    intereses_previos = models.JSONField(default=dict, blank=True)
+    ahorro_interes = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))
+    jornada = models.ForeignKey('JornadaCaja', null=True, on_delete=models.PROTECT, related_name='cobros')
     EFECTIVO = 'EFECTIVO'
     YAPE = 'YAPE'
     TRANSFERENCIA = 'TRANSFERENCIA'
@@ -348,6 +374,8 @@ class DocumentoFiscal(models.Model):
 
 
 class JornadaCaja(models.Model):
+    desglose = models.JSONField(default=dict, blank=True)
+    observacion = models.CharField(max_length=240, blank=True)
     agencia = models.ForeignKey(Agencia, on_delete=models.PROTECT)
     fecha = models.DateField()
     inicial = models.DecimalField(max_digits=12, decimal_places=2)
@@ -370,11 +398,40 @@ class JornadaCaja(models.Model):
 
 
 class MovimientoCaja(models.Model):
+    prestamo = models.OneToOneField(Prestamo, null=True, on_delete=models.PROTECT, related_name='desembolso')
     jornada = models.ForeignKey(JornadaCaja,on_delete=models.PROTECT,related_name='movimientos')
     monto = models.DecimalField(max_digits=12,decimal_places=2)
     motivo = models.CharField(max_length=180)
     usuario = models.ForeignKey(Usuario,on_delete=models.PROTECT)
     creado = models.DateTimeField(auto_now_add=True)
+
+
+class Remesa(models.Model):
+    TIPOS = [('CAPITAL', 'Ingreso de capital'), ('ENVIO', 'Remesa'), ('CAJA', 'Entrega a caja')]
+    ESTADOS = [('PENDIENTE', 'En tránsito'), ('RECIBIDA', 'Recibida'), ('DEVUELTA', 'Devuelta')]
+    tipo = models.CharField(max_length=10, choices=TIPOS)
+    estado = models.CharField(max_length=10, choices=ESTADOS, default='PENDIENTE')
+    # En un envío, una sede nula identifica la tesorería central.
+    origen = models.ForeignKey(Agencia, null=True, related_name='+', on_delete=models.PROTECT)
+    destino = models.ForeignKey(Agencia, null=True, related_name='+', on_delete=models.PROTECT)
+    cajero = models.ForeignKey(Usuario, null=True, related_name='+', on_delete=models.PROTECT)
+    jornada = models.OneToOneField(JornadaCaja, null=True, on_delete=models.PROTECT)
+    monto = models.DecimalField(max_digits=12, decimal_places=2)
+    motivo = models.CharField(max_length=180)
+    referencia = models.CharField(max_length=60, unique=True)
+    emisor = models.ForeignKey(Usuario, related_name='+', on_delete=models.PROTECT)
+    receptor = models.ForeignKey(Usuario, null=True, related_name='+', on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+    confirmado = models.DateTimeField(null=True)
+    fecha = models.DateField()
+
+    class Meta:
+        ordering = ['-pk']
+        constraints = [
+            models.CheckConstraint(condition=Q(monto__gt=0), name='remesa_positiva'),
+            models.UniqueConstraint(fields=['origen'], condition=Q(tipo='CAJA', estado='PENDIENTE'),
+                                    name='entrega_pendiente_por_agencia'),
+        ]
 
 
 class AvisoYape(models.Model):
@@ -419,6 +476,26 @@ class Notificacion(models.Model):
         constraints = [
             models.UniqueConstraint(fields=['cuota', 'tipo', 'fecha'], name='notificacion_unica'),
         ]
+
+
+class Gestion(models.Model):
+    TIPOS = [('RECLAMO', 'Reclamo'), ('QUEJA', 'Queja'), ('ARCO', 'Derechos sobre datos personales'),
+             ('CONTACTO', 'Contacto de cobranza'), ('COMPROMISO', 'Compromiso de pago'),
+             ('CONTROL', 'Control documental')]
+    agencia = models.ForeignKey(Agencia, on_delete=models.PROTECT)
+    usuario = models.ForeignKey(Usuario, on_delete=models.PROTECT, related_name='+')
+    tipo = models.CharField(max_length=12, choices=TIPOS)
+    referencia = models.CharField(max_length=100)
+    detalle = models.TextField(max_length=1800)
+    fecha = models.DateField()
+    vencimiento = models.DateField()
+    creado = models.DateTimeField(auto_now_add=True)
+    respuesta = models.TextField(blank=True, max_length=1800)
+    atendido = models.DateTimeField(null=True)
+    responsable = models.ForeignKey(Usuario, null=True, on_delete=models.PROTECT, related_name='+')
+
+    class Meta:
+        ordering = ['vencimiento', 'pk']
 
 
 class Bitacora(models.Model):

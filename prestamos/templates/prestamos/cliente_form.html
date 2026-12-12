@@ -14,6 +14,7 @@
 
   <form method="post" novalidate id="form-cliente">{% csrf_token %}
     {% include 'prestamos/_errores_form.html' %}
+    <p class="text-muted">Para una empresa, los nombres, apellidos y fecha de nacimiento corresponden a su representante.</p>
 
     <!-- Bloque superior: DNI + Dígito Verificador (opcional) + Botón Consultar RENIEC -->
     <div class="p-3 rounded-3 bg-light border mb-3">
@@ -109,6 +110,11 @@
       </div>
     </div>
 
+    <fieldset class="row g-2 mb-3"><legend class="fs-6 fw-bold">Evaluación económica · Datos declarados</legend>
+      {% for campo in form %}{% if campo.name == 'actividad' or campo.name == 'ingresos' or campo.name == 'gastos' or campo.name == 'origen_ingresos' or campo.name == 'poderes' %}
+      <label class="col-md-6">{{ campo.label }}{{ campo }}{{ campo.errors }}</label>
+      {% endif %}{% endfor %}
+    </fieldset>
     <div class="d-flex gap-2">
       <button class="btn btn-primary px-4 fw-semibold"><i class="bi bi-check2-circle me-1"></i>Guardar cliente</button>
       <a class="btn btn-outline-secondary" href="{% url 'clientes' %}">Cancelar</a>

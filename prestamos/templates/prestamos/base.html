@@ -103,17 +103,19 @@
         <i class="bi bi-bank2 text-info"></i>
         <span>{{ config.nombre_empresa }}</span>
       </a>
-      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav"><span class="navbar-toggler-icon"></span></button>
+      <button class="navbar-toggler" type="button" aria-label="Menú principal" data-bs-toggle="collapse" data-bs-target="#nav"><span class="navbar-toggler-icon"></span></button>
       <div class="collapse navbar-collapse" id="nav">
         <ul class="navbar-nav me-auto gap-1">
           <li class="nav-item"><a class="nav-link" href="{% url 'inicio' %}"><i class="bi bi-journal-text me-1"></i>Préstamos</a></li>
           <li class="nav-item"><a class="nav-link" href="{% url 'clientes' %}"><i class="bi bi-people me-1"></i>Clientes</a></li>
           <li class="nav-item"><a class="nav-link" href="{% url 'prestamo_nuevo' %}"><i class="bi bi-plus-circle me-1"></i>Nuevo préstamo</a></li>
+          <li class="nav-item"><a class="nav-link" href="{% url 'fondos' %}">Tesorería</a></li>
           <li class="nav-item"><a class="nav-link" href="{% url 'caja_diaria' %}"><i class="bi bi-cash-coin me-1"></i>Caja diaria</a></li>
           <li class="nav-item"><a class="nav-link" href="{% url 'avisos' %}"><i class="bi bi-bell me-1"></i>Avisos</a></li>
+          <li class="nav-item"><a class="nav-link" href="{% url 'gestiones' %}">Atención</a></li>
           {% if pendientes_firma %}
             <li class="nav-item"><a class="nav-link text-warning fw-semibold" href="{% url 'inicio' %}?estado=PENDIENTE">
-              <i class="bi bi-pen me-1"></i>Por firmar <span class="badge bg-warning text-dark ms-1">{{ pendientes_firma }}</span></a></li>
+              <i class="bi bi-pen me-1"></i>Pendientes <span class="badge bg-warning text-dark ms-1">{{ pendientes_firma }}</span></a></li>
           {% endif %}
           {% if user.es_gerente or user.es_admin %}
             <li class="nav-item"><a class="nav-link" href="{% url 'panel_gerencial' %}"><i class="bi bi-graph-up-arrow me-1"></i>Gerencia</a></li>
@@ -141,7 +143,7 @@
           </span>
           {% if user.es_gerente or user.es_admin %}
             <a class="btn btn-sm btn-outline-info" href="{% url 'equipo' %}">Firmas del equipo</a>
-            <a class="btn btn-sm btn-outline-info" href="{% url 'mi_firma' %}"><i class="bi bi-vector-pen me-1"></i>Mi firma</a>
+            {% if user.es_admin %}<a class="btn btn-sm btn-outline-info" href="{% url 'mi_firma' %}"><i class="bi bi-vector-pen me-1"></i>Mi firma</a>{% endif %}
           {% endif %}
           <a class="btn btn-sm btn-outline-light" href="{% url 'cambiar_clave' %}" title="Cambiar contraseña"><i class="bi bi-key"></i></a>
           <form method="post" action="{% url 'logout' %}" class="d-inline">{% csrf_token %}
@@ -185,7 +187,7 @@
   // Prevención global contra doble clic + soporte de modal corporativo data-confirm
   let formPendienteConfirmar = null;
   const modalEl = document.getElementById('modalConfirmacion');
-  const bsModal = modalEl ? new bootstrap.Modal(modalEl) : null;
+  const bsModal = modalEl && window.bootstrap ? new bootstrap.Modal(modalEl) : null;
 
   if (modalEl) {
     document.getElementById('modalConfirmBtnOk').addEventListener('click', () => {
@@ -210,6 +212,14 @@
       }
       if (form.dataset.enviando === '1') { e.preventDefault(); return; }
       form.dataset.enviando = '1';
+      // El navegador omite controles deshabilitados al construir los datos del POST.
+      if (e.submitter && e.submitter.name) {
+        const accion = document.createElement('input');
+        accion.type = 'hidden';
+        accion.name = e.submitter.name;
+        accion.value = e.submitter.value;
+        form.appendChild(accion);
+      }
       form.querySelectorAll('button[type="submit"], button:not([type])').forEach(btn => {
         btn.disabled = true;
       });

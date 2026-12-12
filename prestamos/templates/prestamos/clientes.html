@@ -16,8 +16,8 @@
   <thead class="table-dark"><tr><th>DNI</th><th>Cliente</th><th>Celular</th><th>Agencia</th><th>Registro</th></tr></thead>
   <tbody>
   {% for c in pagina %}
-    <tr><td><a href="{% url 'cliente_detalle' c.pk %}">{{ c.dni }}</a></td><td>{{ c.nombre_completo }}</td>
-        <td>{{ c.celular }}</td><td>{{ c.agencia }}</td><td>{{ c.fecha_registro|date:"d/m/Y" }}</td></tr>
+    <tr><td>{% if user.es_admin or c.agencia_id == user.agencia_id %}<a href="{% url 'cliente_detalle' c.pk %}">{{ c.documento }}</a>{% else %}{{ c.documento }}{% endif %}</td><td>{{ c.nombre_completo }}</td>
+        <td>{% if user.es_admin or c.agencia_id == user.agencia_id %}{{ c.celular }}{% else %}—{% endif %}</td><td>{{ c.agencia }}</td><td>{{ c.fecha_registro|date:"d/m/Y" }}</td></tr>
   {% empty %}<tr><td colspan="5" class="text-center text-muted py-3">Sin resultados.</td></tr>{% endfor %}
   </tbody>
 </table></div></div>

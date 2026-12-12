@@ -2,6 +2,12 @@
 {% load formato %}
 {% block titulo %}Comprobante {{ pago.numero_comprobante }}{% endblock %}
 {% block contenido %}
+{% if demo_academica and not pago.anulado %}
+<form class="mb-3 no-print" method="post" action="{% url 'correo_demo' pago.pk %}">{% csrf_token %}
+  <button class="btn btn-outline-primary">Probar correo y adjuntos en memoria</button>
+  <small>Sin envío externo · Constancia y cronograma</small>
+</form>
+{% endif %}
 <div class="row justify-content-center"><div class="col-md-6 col-lg-5">
   <div class="card p-4">
     <div class="text-center">
@@ -24,7 +30,8 @@
         <td class="text-end">{{ d.capital }}</td><td class="text-end">{{ d.total }}</td></tr>{% endfor %}</tbody>
     </table>
     <dl class="row small mb-0">
-      {% if pago.importe_real_demo %}<dt class="col-5">Cobro Yape real</dt><dd class="col-7">{{ pago.cobrado|soles }}</dd>{% endif %}
+        {% if pago.prepago %}<dt class="col-5">Prepago · Interés descontado</dt><dd class="col-7">{{ pago.ahorro_interes|soles }}</dd>{% endif %}
+        {% if pago.importe_real_demo %}<dt class="col-5">Cobro Yape real</dt><dd class="col-7">{{ pago.cobrado|soles }}</dd>{% endif %}
       <dt class="col-5">{% if pago.importe_real_demo %}Aplicado en demostración{% else %}Total pagado{% endif %}</dt><dd class="col-7 fw-bold">{{ pago.monto|soles }}</dd>
       <dt class="col-5">Medio</dt><dd class="col-7">{{ pago.get_medio_display }}</dd>
       {% if pago.medio == 'EFECTIVO' %}

@@ -181,12 +181,12 @@ class Command(BaseCommand):
         # 1. Moroso en Trujillo (rojo): cuota vencida hace 12 días
         cl1 = nuevo_cliente('41258963', 'CARLOS ALBERTO', 'RODRIGUEZ', 'MENDOZA', '948112233', tru, c_tru)
         p1 = sv.crear_prestamo(cl1, Decimal('2000'), 6, c_tru, True, fecha_hoy - timedelta(days=42))
-        sv.firmar_prestamo(p1, g_tru)
+        sv.firmar_prestamo(p1, g_tru, historico=True)
 
         # 2. Vence HOY en Trujillo (amarillo)
         cl2 = nuevo_cliente('42896541', 'MARIA ELENA', 'SANCHEZ', 'PAREDES', '948223344', tru, c_tru)
         p2 = sv.crear_prestamo(cl2, Decimal('1500'), 3, c_tru, True, fecha_hoy - timedelta(days=30))
-        sv.firmar_prestamo(p2, g_tru)
+        sv.firmar_prestamo(p2, g_tru, historico=True)
 
         # 3. Vence en la semana actual o próximo en Trujillo (verde / vigente mes)
         _, domingo = sv.semana(fecha_hoy)
@@ -195,32 +195,32 @@ class Command(BaseCommand):
             cl3 = nuevo_cliente('43987412', 'JOSE LUIS', 'CASTILLO', 'VERA', '948334455', tru, c_tru)
             p3 = sv.crear_prestamo(cl3, Decimal('3000'), 12, c_tru, True,
                                    fecha_hoy - timedelta(days=30 - dias_dentro_semana))
-            sv.firmar_prestamo(p3, g_tru)
+            sv.firmar_prestamo(p3, g_tru, historico=True)
 
         # 4. Cuota del mes ya pagada en Trujillo (negro)
         cl4 = nuevo_cliente('44563218', 'ANA LUCIA', 'HUAMAN', 'QUISPE', '948445566', tru, c_tru)
         p4 = sv.crear_prestamo(cl4, Decimal('1200'), 4, c_tru, True, fecha_hoy - timedelta(days=29))
-        sv.firmar_prestamo(p4, g_tru)
+        sv.firmar_prestamo(p4, g_tru, historico=True)
         c1_p4 = p4.cuotas.first()
-        sv.registrar_pago(p4, c1_p4.monto, Pago.EFECTIVO, c_tru, monto_recibido=c1_p4.monto)
+        sv.registrar_pago(p4, c1_p4.monto, Pago.EFECTIVO, c_tru, monto_recibido=c1_p4.monto, historico=True)
 
         # 5. Pagado en su totalidad en Trujillo (oculto por defecto, visible al buscar)
         cl5 = nuevo_cliente('45632179', 'PEDRO PABLO', 'TORRES', 'DIAZ', '948556677', tru, c_tru)
         p5 = sv.crear_prestamo(cl5, Decimal('1000'), 1, c_tru, True, fecha_hoy - timedelta(days=30))
-        sv.firmar_prestamo(p5, g_tru)
+        sv.firmar_prestamo(p5, g_tru, historico=True)
         ec5 = sv.estado_cuenta(p5, fecha_hoy)
-        sv.registrar_pago(p5, ec5.total_adeudado, Pago.EFECTIVO, c_tru, monto_recibido=ec5.total_adeudado)
+        sv.registrar_pago(p5, ec5.total_adeudado, Pago.EFECTIVO, c_tru, monto_recibido=ec5.total_adeudado, historico=True)
 
         # 6. Judicial en Trujillo (>90 días de atraso, oculto por defecto)
         cl6 = nuevo_cliente('46789123', 'JORGE ENRIQUE', 'VARGAS', 'SALAZAR', '948667788', tru, c_tru)
         p6 = sv.crear_prestamo(cl6, Decimal('4000'), 12, c_tru, True, fecha_hoy - timedelta(days=140))
-        sv.firmar_prestamo(p6, g_tru)
+        sv.firmar_prestamo(p6, g_tru, historico=True)
         sv.enviar_a_judicial(p6, g_tru, 'Más de 90 días de incumplimiento sin respuesta a requerimientos.')
 
         # 7. Préstamo de otra agencia (Piura - oculto para Trujillo a menos que lo busque)
         cl7 = nuevo_cliente('47891234', 'ROSA MARIA', 'CHAVEZ', 'CORDOVA', '973112233', piu, c_piu)
         p7 = sv.crear_prestamo(cl7, Decimal('2500'), 6, c_piu, True, fecha_hoy - timedelta(days=35))
-        sv.firmar_prestamo(p7, g_piu)
+        sv.firmar_prestamo(p7, g_piu, historico=True)
 
         config.modo_pruebas = estaba_pruebas or getattr(settings, 'YAPE_DEMO', False)
         config.save()

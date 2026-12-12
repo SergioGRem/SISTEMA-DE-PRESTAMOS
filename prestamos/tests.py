@@ -21,7 +21,25 @@ def _png_bytes():
 
 
 class SistemaPrestamosTests(TestCase):
+    @override_settings(ROOT_URLCONF='config.urls')
+    def test_imagen_local_privada(self):
+        from config.urls import imagen_local
+        from django.test import RequestFactory
+        from django.contrib.auth.models import AnonymousUser
+        from django.http import Http404
+        self.config.yape_qr.save('local.png', ContentFile(_png_bytes()))
+        request = RequestFactory().get('/')
+        request.user = AnonymousUser()
+        self.assertEqual(imagen_local(request, self.config.yape_qr.name).status_code, 302)
+        request.user = self.cajero_tru
+        with self.assertRaises(Http404):
+            imagen_local(request, 'capturas/privada.png')
+        from contextlib import closing
+        with closing(imagen_local(request, self.config.yape_qr.name)) as respuesta:
+            self.assertEqual(respuesta.status_code, 200)
+
     def test_android_demo_un_aviso_un_cobro(self):
+        self._caja_de_prueba()
         from django.utils import timezone
         from .models import AvisoYape
         from .views import resumen_pagos
@@ -88,13 +106,19 @@ class SistemaPrestamosTests(TestCase):
             direccion='Av. Larco 500', agencia=agencia, registrado_por=usuario,
         )
 
+    def _caja_de_prueba(self, cajero=None):
+        from .models import JornadaCaja
+        cajero = cajero or self.cajero_tru
+        return JornadaCaja.objects.create(agencia=cajero.agencia, fecha=sv.hoy(), responsable=cajero,
+                                           inicial=2000, origen='Saldo de prueba')
+
     def _prestamo_activo(self, dni, monto, plazo, fecha_inicio, agencia=None):
         ag = agencia or self.tru
         caj = self.cajero_tru if ag == self.tru else self.cajero_piu
         ger = self.gerente_tru if ag == self.tru else self.gerente_piu
         cl = self._cliente(dni, ag, caj)
         p = sv.crear_prestamo(cl, Decimal(monto), plazo, caj, True, fecha_inicio)
-        return sv.firmar_prestamo(p, ger)
+        return sv.firmar_prestamo(p, ger, historico=True)
 
     @override_settings(YAPE_DEMO=True, YAPE_AGENCIA='TRU')
     def test_dos_yapes_arqueo_firmado_y_reimpresion(self):
@@ -105,9 +129,10 @@ class SistemaPrestamosTests(TestCase):
         p, otro = [self._prestamo_activo(dni, '4000', 4, sv.hoy())
                    for dni in ('81000002', '81000003')]
         url = reverse('jornada', args=[self.tru.pk])
+        self._abrir_desde_central()
+        self.client.force_login(self.gerente_tru)
+        self.client.post(url, dict(accion='salida', monto=500, motivo='Tesorería'))
         self.client.force_login(self.cajero_tru)
-        for accion, monto in [('abrir', 2000), ('abrir', 5000), ('salida', 500)]:
-            self.client.post(url, dict(accion=accion, monto=monto, motivo='Tesorería'))
         ahora = timezone.now()
         a, b, c = [AvisoYape.objects.create(evento=k*64, pagador=nombre, instante=ahora, agencia=self.tru)
                    for k, nombre in [('a', 'Ana'), ('b', 'Luis'), ('c', 'Otro')]]
@@ -148,7 +173,8 @@ class SistemaPrestamosTests(TestCase):
         self.assertEqual([r[k] for k in ('total', 'digital', 'yape', 'yape_real', 'yape_real_anulado',
                                          'n_total', 'anulados')], [1000, 700, 600, 2, 1, 3, 1])
         self.assertEqual(caja.context['por_cajero'][0]['total'], 1000)
-        self.client.post(url, dict(accion='rendir', monto=1790))
+        self.client.post(url, dict(accion='rendir', monto=1790, unidades_100=17, unidades_10=9,
+                                   motivo='Diferencia comprobada'))
         j = JornadaCaja.objects.get()
         self.assertEqual((j.inicial, j.esperado, j.diferencia), (2000, 1800, -10))
         with self.assertRaises(ValidationError):
@@ -161,11 +187,232 @@ class SistemaPrestamosTests(TestCase):
         acta = reverse('acta_pdf', args=[j.pk])
         self.assertEqual(self.client.get(acta).content, bytes(j.acta))
         self.assertEqual(self.client.get(reverse('caja_diaria_pdf')).content, bytes(j.acta))
+        from .tesoreria import saldo
+        self.assertEqual(saldo(self.tru), 2290)
         self.client.force_login(self.gerente_piu)
         self.assertEqual(self.client.get(acta).status_code, 404)
         self.assertEqual(self.client.get(url).status_code, 404)
 
+    def _abrir_desde_central(self):
+        from .tesoreria import emitir, confirmar
+        emitir(self.admin, dict(tipo='CAPITAL', monto=5000, referencia='CAP-01', motivo='Aporte'))
+        r = emitir(self.admin, dict(tipo='ENVIO', destino=self.tru.pk, monto=2000, referencia='TRU-01', motivo='Remesa'))
+        confirmar(r.pk, self.gerente_tru)
+        e = emitir(self.gerente_tru, dict(tipo='CAJA', cajero=self.cajero_tru.pk, monto=2000,
+                                         referencia='CAJ-01', motivo='Apertura'))
+        return confirmar(e.pk, self.cajero_tru).jornada
+
+    def test_remesas_web_control_de_sede_y_referencia(self):
+        from .models import Remesa
+        from .tesoreria import saldo
+        url = reverse('fondos')
+        self.client.force_login(self.admin)
+        self.assertContains(self.client.get(url), 'Ingreso de capital central')
+        capital = dict(accion='emitir', tipo='CAPITAL', monto='5000.00', motivo='Aporte', referencia='CAP-01')
+        self.client.post(url, capital)
+        self.client.post(url, dict(capital, referencia='cap-01'))
+        self.assertEqual(saldo(), 5000)
+        orden = dict(capital, tipo='ENVIO', destino=self.tru.pk, referencia='ENV-01')
+        self.client.post(url, dict(orden, monto='5000.01'))
+        self.assertEqual(Remesa.objects.count(), 1)
+        self.client.post(url, orden)
+        r = Remesa.objects.get(referencia='ENV-01')
+        self.assertEqual((saldo(), saldo(self.tru)), (0, 0))
+        self.client.force_login(self.gerente_piu)
+        self.assertNotContains(self.client.get(url), r.referencia)
+        self.client.post(url, dict(accion='recibir', id=r.pk))
+        self.assertEqual(saldo(self.tru), 0)
+        self.client.force_login(self.gerente_tru)
+        self.assertContains(self.client.get(url), 'Confirmar recepción')
+        self.client.post(url, dict(accion='recibir', id=r.pk))
+        self.client.post(url, dict(accion='recibir', id=r.pk))
+        self.assertEqual(saldo(self.tru), 5000)
+        self.client.post(url, dict(orden, destino=self.piu.pk, referencia='PIU-01', monto='800'))
+        self.assertEqual((saldo(self.tru), saldo(self.piu)), (4200, 0))
+        self.client.force_login(self.gerente_piu)
+        self.client.post(url, dict(accion='devolver', id=Remesa.objects.get(referencia='PIU-01').pk))
+        self.assertEqual((saldo(self.tru), saldo(self.piu)), (5000, 0))
+        self.client.force_login(self.gerente_tru)
+        self.client.post(url, dict(orden, destino='', referencia='RET-01', monto='300'))
+        self.client.force_login(self.admin)
+        self.client.post(url, dict(accion='recibir', id=Remesa.objects.get(referencia='RET-01').pk))
+        self.assertEqual((saldo(self.tru), saldo()), (4700, 300))
+
+    @override_settings(YAPE_DEMO=True)
+    def test_firma_entrega_caja_y_bloqueos(self):
+        from .operaciones import efectivo
+        from .pdf import pdf_contrato
+        cl = self._cliente('81000006')
+        p = sv.crear_prestamo(cl, Decimal('1500'), 2, self.cajero_tru, True, requiere_ejemplar=True)
+        with self.assertRaises(ValidationError):
+            sv.firmar_prestamo(p, self.gerente_tru)
+        pdf = pdf_contrato(p)
+        firmado = sv.firmar_prestamo(p, self.gerente_tru, pdf)
+        self.assertFalse(firmado.cuotas.exists())
+        self.assertEqual(firmado.estado, Prestamo.PENDIENTE)
+        with self.assertRaises(ValidationError):
+            sv.desembolsar(p, self.cajero_tru)
+        caja = self._abrir_desde_central()
+        with self.assertRaises(ValidationError):
+            sv.desembolsar(p, self.cajero_piu)
+        self.client.force_login(self.cajero_tru)
+        self.assertContains(self.client.get(reverse('prestamo_detalle', args=[p.pk])), 'Confirmar desembolso')
+        url = reverse('prestamo_entregar', args=[p.pk])
+        self.client.post(url)
+        self.client.post(url)
+        p.refresh_from_db()
+        self.assertEqual((p.estado, p.cuotas.count(), efectivo(caja)), (Prestamo.ACTIVO, 2, 500))
+        self.assertEqual(p.ejemplar_firmado, pdf)
+        self.assertEqual(p.contrato_archivado, firmado.contrato_archivado)
+        for tipo in ('solicitud', 'evaluacion', 'desembolso', 'liquidacion', 'origen', 'privacidad', 'resumen'):
+            self.assertTrue(self.client.get(reverse('documento', args=[p.pk, tipo])).content.startswith(b'%PDF'))
+        self.assertEqual(self.client.get(reverse('documento', args=[p.pk, 'cancelacion'])).status_code, 404)
+        otro = sv.crear_prestamo(cl, Decimal('600'), 1, self.cajero_tru, True, requiere_ejemplar=True)
+        sv.firmar_prestamo(otro, self.gerente_tru, pdf_contrato(otro))
+        with self.assertRaisesMessage(ValidationError, 'Efectivo insuficiente'):
+            sv.desembolsar(otro, self.cajero_tru)
+        self.assertEqual(efectivo(caja), 500)
+        self.assertFalse(otro.cuotas.exists())
+
+    def test_fondo_cajero_denominaciones_y_pago_sin_caja(self):
+        from .models import JornadaCaja, Remesa
+        p = self._prestamo_activo('81000007', '1500', 2, sv.hoy())
+        with self.assertRaises(ValidationError):
+            sv.registrar_pago(p, Decimal(1), Pago.EFECTIVO, self.cajero_tru)
+        self.client.force_login(self.cajero_tru)
+        url = reverse('jornada', args=[self.tru.pk])
+        self.assertRedirects(self.client.get(reverse('pago_nuevo', args=[p.pk])), reverse('fondos'))
+        self.client.post(url, dict(accion='abrir', monto=2000, motivo='Manual'))
+        self.assertFalse(JornadaCaja.objects.exists())
+        self.client.post(reverse('fondos'), dict(accion='emitir', tipo='CAPITAL', monto=100,
+                                                 motivo='Sin permiso', referencia='CAP-02'))
+        self.assertFalse(Remesa.objects.exists())
+        caja = self._abrir_desde_central()
+        self.cajero_tru.firma.save('caja.png', ContentFile(_png_bytes()))
+        self.client.post(url, dict(accion='salida', monto=100, motivo='Sin permiso'))
+        self.assertFalse(caja.movimientos.exists())
+        self.client.post(url, dict(accion='rendir', monto=2000, unidades_100=19))
+        self.client.post(url, dict(accion='rendir', monto=1900, unidades_100=19))
+        caja.refresh_from_db()
+        self.assertIsNone(caja.rendido)
+        self.client.post(url, dict(accion='rendir', monto=2000, unidades_100=20))
+        caja.refresh_from_db()
+        self.assertEqual(caja.diferencia, 0)
+        self.assertIsNotNone(caja.rendido)
+
+    @override_settings(YAPE_DEMO=True)
+    def test_prepago_parcial_total_reversion_y_tcea(self):
+        from .finanzas import liquidacion, tcea
+        self._abrir_desde_central()
+        p = self._prestamo_activo('81000008', '3000', 6, sv.hoy() - timedelta(days=12))
+        original = list(p.cuotas.values_list('interes', 'monto'))
+        inicial = sv.estado_cuenta(p).total_adeudado
+        self.client.force_login(self.cajero_tru)
+        self.assertContains(self.client.get(reverse('pago_nuevo', args=[p.pk])), 'Cancelar hoy')
+        url = reverse('api_simular_pago', args=[p.pk])
+        sim = self.client.get(url, {'prepago': '1', 'monto': 650}).json()
+        pago = sv.registrar_pago(p, Decimal('650'), Pago.EFECTIVO, self.cajero_tru, prepago=True)
+        self.assertEqual(sim['ahorro'], f'{pago.ahorro_interes:,.2f}')
+        self.assertGreater(pago.ahorro_interes, 0)
+        self.assertEqual(pago.capital_pagado + pago.interes_pagado, 650)
+        self.assertEqual(pago.saldo_despues, inicial - 650 - pago.ahorro_interes)
+        self.assertEqual(sv.estado_cuenta(p).total_adeudado, pago.saldo_despues)
+        a_liquidar = liquidacion(sv.estado_cuenta(p))
+        self.assertEqual(a_liquidar, p.monto - pago.capital_pagado)
+        with self.assertRaises(ValidationError):
+            sv.registrar_pago(p, a_liquidar + Decimal('0.01'), Pago.EFECTIVO, self.cajero_tru, prepago=True)
+        final = sv.registrar_pago(p, a_liquidar, Pago.EFECTIVO, self.cajero_tru, prepago=True)
+        p.refresh_from_db()
+        self.assertEqual((p.estado, final.saldo_despues, p.cliente.cupo_disponible), (Prestamo.PAGADO, 0, 10000))
+        certificado = reverse('documento', args=[p.pk, 'cancelacion'])
+        self.assertTrue(self.client.get(certificado).content.startswith(b'%PDF'))
+        self.assertTrue(self.client.get(reverse('cronograma_pdf', args=[p.pk])).content.startswith(b'%PDF'))
+        sv.anular_pago(final, self.gerente_tru, 'Corrección de liquidación')
+        self.assertEqual(self.client.get(certificado).status_code, 404)
+        sv.anular_pago(pago, self.gerente_tru, 'Corrección de prepago')
+        self.assertEqual(list(p.cuotas.values_list('interes', 'monto')), original)
+        self.assertEqual(sv.estado_cuenta(p).total_adeudado, inicial)
+        calendario = sv.generar_cronograma(10000, 30, 12, sv.hoy())
+        self.assertAlmostEqual(tcea(10000, sv.hoy(), calendario), Decimal('30'), places=2)
+
+    def test_cobro_historico_no_entra_en_la_nueva_jornada(self):
+        from .operaciones import efectivo
+        p = self._prestamo_activo('81000009', '1000', 2, sv.hoy())
+        sv.registrar_pago(p, 100, Pago.EFECTIVO, self.cajero_tru, historico=True)
+        j = self._abrir_desde_central()
+        self.assertEqual(efectivo(j), 2000)
+        self.client.force_login(self.cajero_tru)
+        self.assertEqual(self.client.get(reverse('caja_diaria')).context['resumen']['total'], 0)
+        sv.registrar_pago(p, 200, Pago.EFECTIVO, self.cajero_tru)
+        self.assertEqual(efectivo(j), 2200)
+        self.assertEqual(self.client.get(reverse('caja_diaria')).context['resumen']['total'], 200)
+        self.assertEqual(Pago.objects.count(), 2)
+
+    def test_privacidad_intersede_y_firmas(self):
+        self._caja_de_prueba()
+        p = self._prestamo_activo('81000010', '2000', 4, sv.hoy())
+        pago = sv.registrar_pago(p, 100, Pago.EFECTIVO, self.cajero_tru)
+        self.client.force_login(self.gerente_piu)
+        self.assertContains(self.client.get(reverse('inicio'), {'q': p.codigo}), p.codigo)
+        for vista, pk in [('cliente_detalle', p.cliente_id), ('comprobante', pago.pk),
+                          ('comprobante_pdf', pago.pk), ('qr_recibo', pago.pk), ('cronograma_pdf', p.pk)]:
+            self.assertEqual(self.client.get(reverse(vista, args=[pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('contrato_pdf', args=[p.pk])).status_code, 403)
+        self.assertEqual(self.client.get(reverse('firma_equipo', args=[self.cajero_tru.pk])).status_code, 404)
+        self.assertRedirects(self.client.get(reverse('mi_firma')), reverse('inicio'))
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get(reverse('firma_equipo', args=[self.gerente_tru.pk])).status_code, 200)
+        self.assertEqual(self.client.get(reverse('firma_equipo', args=[self.cajero_tru.pk])).status_code, 404)
+
+    @override_settings(YAPE_DEMO=True)
+    def test_gestiones_correo_aislado_y_expediente(self):
+        from django.core import mail
+        from .models import Gestion
+        self._caja_de_prueba()
+        p = self._prestamo_activo('81000011', '2000', 4, sv.hoy())
+        pago = sv.registrar_pago(p, 100, Pago.EFECTIVO, self.cajero_tru)
+        self.client.force_login(self.cajero_tru)
+        self.assertContains(self.client.get(reverse('comprobante', args=[pago.pk])), 'Probar correo')
+        self.client.post(reverse('correo_demo', args=[pago.pk]))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertEqual(len(mail.outbox[0].attachments), 2)
+        self.assertEqual(mail.outbox[0].to, ['cliente@example.invalid'])
+        url = reverse('gestiones')
+        self.assertContains(self.client.get(url), 'Atención y seguimiento')
+        self.client.post(url, dict(tipo='RECLAMO', agencia=self.piu.pk, referencia='Prueba',
+                                   detalle='Revisar el recibo', vencimiento='2026-12-14'))
+        g = Gestion.objects.get()
+        self.assertEqual(g.agencia_id, self.tru.pk)
+        ficha = reverse('gestion_ficha', args=[g.pk])
+        self.assertTrue(self.client.get(ficha).content.startswith(b'%PDF'))
+        self.client.force_login(self.gerente_piu)
+        self.assertEqual(self.client.get(ficha).status_code, 404)
+        self.client.force_login(self.gerente_tru)
+        self.client.post(ficha, dict(respuesta='Verificación realizada en ventanilla'))
+        self.client.post(ficha, dict(respuesta='No sobrescribir la respuesta'))
+        g.refresh_from_db()
+        self.assertEqual(g.respuesta, 'Verificación realizada en ventanilla')
+        fiscal = reverse('documento_fiscal', args=[pago.pk])
+        self.assertContains(self.client.get(fiscal), 'Descargar simulación XML')
+        archivo = self.client.get(fiscal, {'borrador': '1'})
+        self.assertContains(archivo, 'validezFiscal="NINGUNA"')
+        self.assertNotContains(archivo, p.cliente.dni)
+
+    def test_mora_con_abono_de_prueba_e_interes_pendiente(self):
+        self._caja_de_prueba()
+        p = self._prestamo_activo('81000012', '3000', 3, date(2026, 11, 3))
+        vencida = p.cuotas.first()
+        self.assertEqual(sv.estado_cuenta(p).mora_pendiente, sv.r2(vencida.monto * Decimal('.05')))
+        pago = sv.registrar_pago(p, 200, Pago.EFECTIVO, self.cajero_tru)
+        self.assertTrue(pago.congela_mora)
+        self.assertEqual(sv.estado_cuenta(p, date(2026, 12, 31)).mora_pendiente, 0)
+        saldo = vencida.monto - (Decimal(200) - pago.mora_pagada)
+        self.assertEqual(sv.estado_cuenta(p, date(2027, 1, 1)).mora_pendiente, sv.r2(saldo * Decimal('.01')))
+        sv.anular_pago(pago, self.gerente_tru, 'Corrección del abono')
+        self.assertEqual(sv.estado_cuenta(p, date(2026, 12, 9)).mora_pendiente, sv.r2(vencida.monto * Decimal('.06')))
+
     def test_cupo_reserva_pago_final_y_anulacion(self):
+        self._caja_de_prueba()
         p = self._prestamo_activo('81000004', '4000', 2, sv.hoy())
         sv.crear_prestamo(p.cliente, Decimal('2000'), 2, self.cajero_tru, True)
         self.assertEqual(p.cliente.cupo_disponible, 4000)
@@ -196,11 +443,11 @@ class SistemaPrestamosTests(TestCase):
         self.assertNotContains(self.client.get(reverse('inicio')), p.codigo)
         self.assertContains(self.client.get(reverse('inicio'), {'q': p.codigo}), p.codigo)
 
-    def test_cronograma_solo_existe_al_firmar_y_metodo_frances(self):
+    def test_cronograma_historico_y_metodo_frances(self):
         cl = self._cliente('10000001')
         p = sv.crear_prestamo(cl, Decimal('1000'), 3, self.cajero_tru, True, date(2026, 12, 8))
         self.assertEqual(p.cuotas.count(), 0)
-        sv.firmar_prestamo(p, self.gerente_tru)
+        sv.firmar_prestamo(p, self.gerente_tru, historico=True)
         cuotas = list(p.cuotas.all())
         self.assertEqual(len(cuotas), 3)
         self.assertEqual(sum(c.capital for c in cuotas), Decimal('1000.00'))
@@ -257,6 +504,7 @@ class SistemaPrestamosTests(TestCase):
         self.config.fecha_simulada = date(2026, 12, 10)
         self.config.save()
         mora_5d = sv.r2(cuota1.monto * Decimal('0.05'))
+        self._caja_de_prueba()
         pago = sv.registrar_pago(p, Decimal('200.00'), Pago.EFECTIVO, self.cajero_tru, Decimal('200.00'))
         self.assertTrue(pago.congela_mora)
         self.assertEqual(pago.mora_pagada, mora_5d)
@@ -276,6 +524,7 @@ class SistemaPrestamosTests(TestCase):
 
     @override_settings(YAPE_DEMO=False)  # Flujo ordinario sin puente Android
     def test_colores_y_cambio_a_negro_al_pagar(self):
+        self._caja_de_prueba()
         hoy = date(2026, 12, 8)  # Martes
         p_rojo = self._prestamo_activo('50000001', '1000', 2, hoy - timedelta(days=33))   # venció hace 3 días
         p_amar = self._prestamo_activo('50000002', '1000', 2, hoy - timedelta(days=30))   # vence hoy
@@ -300,6 +549,7 @@ class SistemaPrestamosTests(TestCase):
             sv.registrar_pago(p_verd, Decimal('100'), Pago.YAPE, self.cajero_tru, numero_operacion='84512369')
 
     def test_visibilidad_lista_inicial_vs_busqueda(self):
+        self._caja_de_prueba()
         hoy = date(2026, 12, 8)
         p_vig = self._prestamo_activo('60000001', '1000', 3, hoy - timedelta(days=20))    # vence 18/12 (mes actual)
         p_mor = self._prestamo_activo('60000002', '1000', 3, hoy - timedelta(days=95))    # moroso
@@ -355,11 +605,12 @@ class SistemaPrestamosTests(TestCase):
         self.assertEqual(cl_tru.nombres, 'JUAN')
 
     def test_transferencia_normalizacion_y_pdf_con_caracteres_especiales(self):
+        self._caja_de_prueba()
         cl = self._cliente('80000001')
         cl.direccion = 'Av. Grau & Bolognesi <Interior 2>'
         cl.save()
         p = sv.crear_prestamo(cl, Decimal('1200'), 2, self.cajero_tru, True, date(2026, 11, 8))
-        sv.firmar_prestamo(p, self.gerente_tru)
+        sv.firmar_prestamo(p, self.gerente_tru, historico=True)
 
         pago = sv.registrar_pago(p, Decimal('300'), Pago.TRANSFERENCIA, self.cajero_tru,
                                  numero_operacion='TR-009988', banco='bcp')
@@ -403,6 +654,7 @@ class SistemaPrestamosTests(TestCase):
 
     @override_settings(YAPE_DEMO=False)  # Reutilización tras anular solo en el flujo ordinario
     def test_fase1_anulacion_pago_reversion_y_qr_publico_y_caja(self):
+        self._caja_de_prueba()
         from .views import token_comprobante
 
         hoy = date(2026, 12, 8)
@@ -536,9 +788,10 @@ class SistemaPrestamosTests(TestCase):
         self.config.save()
 
         p = sv.crear_prestamo(cl, Decimal('1000'), 1, c, True, hoy - timedelta(days=35))  # 5 días de mora
-        sv.firmar_prestamo(p, g)
+        sv.firmar_prestamo(p, g, historico=True)
         cuota = p.cuotas.first()
         # Si paga solo el monto de la cuota (sin la mora), aún queda saldo por los 5 días de mora -> sigue ACTIVO y rojo
+        self._caja_de_prueba(c)
         sv.registrar_pago(p, cuota.monto, Pago.EFECTIVO, c)
         p.refresh_from_db()
         self.assertEqual(p.estado, Prestamo.ACTIVO)
@@ -619,6 +872,7 @@ class SistemaPrestamosTests(TestCase):
         self.assertIn('rol', f_auto_baja.errors)
 
     def test_validaciones_a_full_riesgo_prestamo_y_caja(self):
+        self._caja_de_prueba()
         hoy = date(2026, 12, 8)
         # 1. Edad + Plazo supera edad máxima (74 años + 36 meses = 77 > 75) en modo normal
         cl_mayor = Cliente.objects.create(
@@ -726,6 +980,7 @@ class SistemaPrestamosTests(TestCase):
         self.config.save()
         ec_10 = sv.estado_cuenta(p)
         mora_al_10 = ec_10.mora_pendiente
+        self._caja_de_prueba()
         pago_chico = sv.registrar_pago(p, Decimal('20.00'), Pago.EFECTIVO, self.cajero_tru)
         self.assertTrue(pago_chico.congela_mora)
 
@@ -736,6 +991,7 @@ class SistemaPrestamosTests(TestCase):
         self.assertEqual(ec_28.cuotas[0].mora_pendiente, mora_al_10 - Decimal('20.00'))
 
         # Captura protegida por autenticación
+        self._caja_de_prueba()
         pago_cap = sv.registrar_pago(p, Decimal('50.00'), Pago.YAPE, self.cajero_tru,
                                      numero_operacion='74185296', captura=ContentFile(_png_bytes(), name='cap.png'))
         self.client.logout()
