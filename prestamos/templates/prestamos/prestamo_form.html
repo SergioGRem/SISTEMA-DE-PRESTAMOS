@@ -1,0 +1,106 @@
+{% extends 'prestamos/base.html' %}
+{% block titulo %}Nuevo préstamo{% endblock %}
+{% block contenido %}
+<div class="row justify-content-center"><div class="col-lg-8"><div class="card p-4">
+  <h4 class="mb-1"><i class="bi bi-file-earmark-plus text-primary me-2"></i>Registrar Solicitud de Préstamo</h4>
+  <p class="small text-muted mb-3">
+    TEA {{ config.tea }}% · {% if config.dias_entre_cuotas == 30 %}cuotas mensuales{% else %}cuotas cada {{ config.dias_entre_cuotas }} días{% endif %} ·
+    plazo {{ config.plazo_minimo }} a {{ config.plazo_maximo }} meses ·
+    monto mínimo S/ {{ config.monto_minimo_vigente }}{% if config.monto_maximo and not config.modo_pruebas %} · máximo S/ {{ config.monto_maximo }}{% endif %} ·
+    mora {{ config.mora_diaria }}% diario.
+    Los campos con <span class="text-danger fw-bold">*</span> son obligatorios. El cronograma oficial se genera únicamente cuando el gerente firma.
+  </p>
+  <form method="post" novalidate>{% csrf_token %}
+    {% include 'prestamos/_errores_form.html' %}
+
+    {% for f in form.visible_fields %}{% if f.name != 'tyc' %}
+      <div class="mb-3">
+        <label class="form-label fw-semibold" for="{{ f.id_for_label }}">
+          {{ f.label }}
+          {% if f.field.required %}
+            <span class="text-danger">*</span>
+          {% else %}
+            <span class="text-muted fw-normal small">(opcional)</span>
+          {% endif %}
+        </label>
+        {{ f }}
+        {% if f.name == 'dni' %}
+          <div id="info-dni" class="small mt-1"></div>
+        {% endif %}
+        {% if f.help_text %}<div class="form-text">{{ f.help_text }}</div>{% endif %}
+        {% for e in f.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+      </div>
+    {% endif %}{% endfor %}
+
+    <div id="panel-estimado" class="alert alert-info small py-2 d-none">
+      <b>Referencia informativa previa (TEA {{ config.tea }}%):</b>
+      Cuota fija aprox.: <b>S/ <span id="est-cuota">-</span></b> ·
+      Intereses totales: S/ <span id="est-int">-</span> ·
+      Total a devolver: S/ <span id="est-tot">-</span>
+      <div class="text-muted" style="font-size:.78rem">Nota: Este cálculo es solo informativo en ventanilla. El cronograma no existe hasta que el préstamo se registre y sea firmado por el gerente.</div>
+    </div>
+
+    <label class="form-label fw-semibold">Términos y Condiciones del Contrato</label>
+    <div class="border rounded p-2 mb-2 bg-light small" style="max-height:200px;overflow:auto;white-space:pre-line">{{ config.terminos_condiciones }}</div>
+    <div class="form-check mb-3">
+      {{ form.tyc }}
+      <label class="form-check-label fw-semibold" for="{{ form.tyc.id_for_label }}">
+        {{ form.tyc.label }} <span class="text-danger">*</span>
+      </label>
+      {% for e in form.tyc.errors %}<div class="text-danger small">Debe aceptar los Términos y Condiciones para registrar el préstamo.</div>{% endfor %}
+    </div>
+    <div class="d-flex gap-2">
+      <button class="btn btn-primary px-4 fw-semibold"><i class="bi bi-check2-circle me-1"></i>Registrar préstamo</button>
+      <a class="btn btn-outline-secondary" href="{% url 'inicio' %}">Cancelar</a>
+    </div>
+  </form>
+</div></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const inpDni = document.getElementById('id_dni');
+  const infoDni = document.getElementById('info-dni');
+  const inpMonto = document.getElementById('id_monto');
+  const inpPlazo = document.getElementById('id_plazo_meses');
+  const panelEst = document.getElementById('panel-estimado');
+
+  async function verificarDni() {
+    const dni = (inpDni.value || '').trim();
+    if (!/^(?:\d{8}|\d{11})$/.test(dni)) { infoDni.innerHTML = ''; return; }
+    try {
+      const r = await fetch(`{% url 'api_cliente_dni' %}?dni=${dni}`);
+      const d = await r.json();
+      if (!d.encontrado) {
+        infoDni.innerHTML = `<span class="text-danger">${d.mensaje || 'Cliente no registrado.'} <a href="{% url 'cliente_nuevo' %}">Registrar cliente</a></span>`;
+      } else if (d.habilitado) {
+        infoDni.textContent = [d.nombre, d.agencia, d.mensaje].join(" · ");
+      } else {
+        infoDni.textContent = [d.nombre, d.mensaje].join(" · ");
+      }
+    } catch (_) {}
+  }
+
+  async function calcularEstimado() {
+    const m = inpMonto.value, p = inpPlazo.value;
+    if (!m || !p) { panelEst.classList.add('d-none'); return; }
+    try {
+      const r = await fetch(`{% url 'api_cuota_estimada' %}?monto=${encodeURIComponent(m)}&plazo=${encodeURIComponent(p)}`);
+      const d = await r.json();
+      if (d.ok) {
+        document.getElementById('est-cuota').textContent = d.cuota;
+        document.getElementById('est-int').textContent = d.total_intereses;
+        document.getElementById('est-tot').textContent = d.total_pagar;
+        panelEst.classList.remove('d-none');
+      } else {
+        panelEst.classList.add('d-none');
+      }
+    } catch (_) {}
+  }
+
+  inpDni.addEventListener('input', verificarDni);
+  inpMonto.addEventListener('input', calcularEstimado);
+  inpPlazo.addEventListener('input', calcularEstimado);
+  if (inpDni.value) verificarDni();
+  if (inpMonto.value && inpPlazo.value) calcularEstimado();
+</script>
+{% endblock %}

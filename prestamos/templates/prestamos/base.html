@@ -1,0 +1,221 @@
+{% load static %}<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block titulo %}Préstamos{% endblock %} · {{ config.nombre_empresa|default:"Sistema de Préstamos" }}</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>🏦</text></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css" rel="stylesheet">
+  <style>
+    :root {
+      --navy-900: #0f172a;
+      --navy-800: #1e293b;
+      --brand-primary: #1d4ed8;
+      --yape-purple: #742384;
+    }
+    body {
+      background: #f1f5f9;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      color: #1e293b;
+    }
+    .navbar-fintech {
+      background: linear-gradient(90deg, var(--navy-900) 0%, var(--navy-800) 100%);
+      box-shadow: 0 2px 10px rgba(15, 23, 42, .18);
+    }
+    .navbar-brand { font-weight: 700; letter-spacing: -.01em; }
+    .navbar-fintech .nav-link {
+      font-size: .9rem;
+      font-weight: 500;
+      padding: .45rem .75rem;
+      border-radius: .45rem;
+      color: rgba(255,255,255,.82);
+      transition: all .15s ease;
+    }
+    .navbar-fintech .nav-link:hover, .navbar-fintech .nav-link.active {
+      color: #fff;
+      background: rgba(255,255,255,.1);
+    }
+    .banner-pruebas {
+      background: repeating-linear-gradient(45deg,#f59e0b,#f59e0b 12px,#fbbf24 12px,#fbbf24 24px);
+      color: #111827;
+      font-weight: 700;
+      font-size: .85rem;
+      text-align: center;
+      padding: 6px 12px;
+      border-bottom: 1px solid rgba(0,0,0,.12);
+    }
+    /* Regla estricta del profesor: colores de estado en lista y cronograma */
+    tr.fila-roja > td { color: #991b1b !important; background: #fee2e2 !important; font-weight: 600; border-bottom-color: #fecaca !important; }
+    tr.fila-amarilla > td { color: #713f12 !important; background: #fef08a !important; font-weight: 600; border-bottom-color: #fde047 !important; }
+    tr.fila-verde > td { color: #14532d !important; background: #dcfce7 !important; font-weight: 600; border-bottom-color: #bbf7d0 !important; }
+    tr.fila-negra > td { color: #000000 !important; background: #ffffff !important; font-weight: 500; }
+    tr td { color: #475569; vertical-align: middle; }
+    .card {
+      border: 1px solid rgba(15, 23, 42, .07);
+      border-radius: .75rem;
+      box-shadow: 0 1px 3px rgba(15, 23, 42, .05);
+    }
+    .kpi-card {
+      border-left: 4px solid #64748b;
+      transition: transform .12s ease;
+    }
+    .kpi-card:hover { transform: translateY(-1px); }
+    .kpi-roja { border-left-color: #dc2626; }
+    .kpi-amarilla { border-left-color: #eab308; }
+    .kpi-verde { border-left-color: #16a34a; }
+    .kpi-azul { border-left-color: #2563eb; }
+    .leyenda span { display:inline-flex; align-items:center; gap:5px; padding:3px 10px; border-radius:6px; margin-right:6px; font-size:.82rem; font-weight:600; }
+    .table thead.table-dark th {
+      background: var(--navy-800);
+      font-weight: 600;
+      font-size: .82rem;
+      text-transform: uppercase;
+      letter-spacing: .02em;
+      padding-top: .65rem;
+      padding-bottom: .65rem;
+    }
+    .yape-box {
+      background: linear-gradient(145deg, #742384 0%, #5b1868 100%);
+      color: #fff;
+      border-radius: .85rem;
+      padding: 1.15rem;
+    }
+    .yape-cyan { color: #00e5c3; font-weight: 700; }
+    @media print { .no-print { display: none !important; } body { background: #fff; } .card { box-shadow: none; border: 1px solid #ddd; } }
+  </style>
+  {% block head %}{% endblock %}
+</head>
+<body>
+{% if user.is_authenticated %}
+  {% if config.modo_pruebas %}
+    <div class="banner-pruebas no-print">
+      <i class="bi bi-cone-striped me-1"></i> MODO PRUEBAS ACTIVO — Monto mínimo S/ {{ config.monto_minimo_pruebas }} · Fechas históricas habilitadas
+      {% if config.fecha_simulada %} · <span class="badge bg-dark">HOY SIMULADO: {{ config.fecha_simulada|date:"d/m/Y" }}</span>{% endif %}
+    </div>
+  {% endif %}
+  <nav class="navbar navbar-expand-xl navbar-dark navbar-fintech no-print py-2">
+    <div class="container-fluid">
+      <a class="navbar-brand d-flex align-items-center gap-2" href="{% url 'inicio' %}">
+        <i class="bi bi-bank2 text-info"></i>
+        <span>{{ config.nombre_empresa }}</span>
+      </a>
+      <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#nav"><span class="navbar-toggler-icon"></span></button>
+      <div class="collapse navbar-collapse" id="nav">
+        <ul class="navbar-nav me-auto gap-1">
+          <li class="nav-item"><a class="nav-link" href="{% url 'inicio' %}"><i class="bi bi-journal-text me-1"></i>Préstamos</a></li>
+          <li class="nav-item"><a class="nav-link" href="{% url 'clientes' %}"><i class="bi bi-people me-1"></i>Clientes</a></li>
+          <li class="nav-item"><a class="nav-link" href="{% url 'prestamo_nuevo' %}"><i class="bi bi-plus-circle me-1"></i>Nuevo préstamo</a></li>
+          <li class="nav-item"><a class="nav-link" href="{% url 'caja_diaria' %}"><i class="bi bi-cash-coin me-1"></i>Caja diaria</a></li>
+          <li class="nav-item"><a class="nav-link" href="{% url 'avisos' %}"><i class="bi bi-bell me-1"></i>Avisos</a></li>
+          {% if pendientes_firma %}
+            <li class="nav-item"><a class="nav-link text-warning fw-semibold" href="{% url 'inicio' %}?estado=PENDIENTE">
+              <i class="bi bi-pen me-1"></i>Por firmar <span class="badge bg-warning text-dark ms-1">{{ pendientes_firma }}</span></a></li>
+          {% endif %}
+          {% if user.es_gerente or user.es_admin %}
+            <li class="nav-item"><a class="nav-link" href="{% url 'panel_gerencial' %}"><i class="bi bi-graph-up-arrow me-1"></i>Gerencia</a></li>
+          {% endif %}
+          {% if user.es_admin %}
+            <li class="nav-item dropdown">
+              <a class="nav-link dropdown-toggle" href="#" role="button" data-bs-toggle="dropdown">
+                <i class="bi bi-shield-lock me-1"></i>Admin
+              </a>
+              <ul class="dropdown-menu dropdown-menu-dark shadow">
+                <li><a class="dropdown-item" href="{% url 'configuracion_empresa' %}"><i class="bi bi-building-gear me-2"></i>Empresa, SUNAT y Yape</a></li>
+                <li><a class="dropdown-item" href="{% url 'usuarios_lista' %}"><i class="bi bi-person-badge me-2"></i>Personal por Sede</a></li>
+                <li><a class="dropdown-item" href="{% url 'bitacora_lista' %}"><i class="bi bi-activity me-2"></i>Bitácora de Auditoría</a></li>
+                <li><hr class="dropdown-divider"></li>
+                <li><a class="dropdown-item text-warning" href="{% url 'modo_pruebas' %}"><i class="bi bi-sliders me-2"></i>Modo Pruebas (Clase)</a></li>
+              </ul>
+            </li>
+          {% endif %}
+        </ul>
+        <div class="d-flex flex-wrap align-items-center gap-2 mt-2 mt-xl-0">
+          <span class="badge bg-secondary bg-opacity-25 border border-secondary text-light fw-normal px-2 py-1">
+            <i class="bi bi-person-circle me-1"></i>{{ user }} · <b>{{ user.get_rol_display }}</b>
+            {% if user.agencia %} · <i class="bi bi-geo-alt-fill text-info"></i> {{ user.agencia }}{% endif %}
+            · <i class="bi bi-calendar3 ms-1"></i> {{ fecha_sistema|date:"d/m/Y" }}
+          </span>
+          {% if user.es_gerente or user.es_admin %}
+            <a class="btn btn-sm btn-outline-info" href="{% url 'equipo' %}">Firmas del equipo</a>
+            <a class="btn btn-sm btn-outline-info" href="{% url 'mi_firma' %}"><i class="bi bi-vector-pen me-1"></i>Mi firma</a>
+          {% endif %}
+          <a class="btn btn-sm btn-outline-light" href="{% url 'cambiar_clave' %}" title="Cambiar contraseña"><i class="bi bi-key"></i></a>
+          <form method="post" action="{% url 'logout' %}" class="d-inline">{% csrf_token %}
+            <button class="btn btn-sm btn-warning fw-semibold"><i class="bi bi-box-arrow-right me-1"></i>Salir</button>
+          </form>
+        </div>
+      </div>
+    </div>
+  </nav>
+{% endif %}
+<main class="container-fluid py-3 px-3 px-lg-4">
+  {% for m in messages %}
+    <div class="alert alert-{% if m.tags == 'error' %}danger{% else %}{{ m.tags }}{% endif %} alert-dismissible fade show shadow-sm no-print d-flex align-items-center gap-2">
+      <i class="bi {% if m.tags == 'error' %}bi-exclamation-octagon-fill{% elif m.tags == 'warning' %}bi-exclamation-triangle-fill{% else %}bi-check-circle-fill{% endif %}"></i>
+      <div>{{ m }}</div>
+      <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+    </div>
+  {% endfor %}
+  {% block contenido %}{% endblock %}
+</main>
+
+<!-- Modal corporativo reutilizable de confirmación (reemplaza window.confirm) -->
+<div class="modal fade" id="modalConfirmacion" tabindex="-1" aria-hidden="true">
+  <div class="modal-dialog modal-dialog-centered">
+    <div class="modal-content border-0 shadow">
+      <div class="modal-header bg-dark text-white py-2">
+        <h6 class="modal-title" id="modalConfirmTitulo"><i class="bi bi-shield-check me-2"></i>Confirmar operación</h6>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body" id="modalConfirmCuerpo">¿Está seguro de continuar?</div>
+      <div class="modal-footer py-2">
+        <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancelar</button>
+        <button type="button" class="btn btn-primary btn-sm fw-semibold" id="modalConfirmBtnOk">Confirmar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.3/dist/js/bootstrap.bundle.min.js"></script>
+<script>
+  // Prevención global contra doble clic + soporte de modal corporativo data-confirm
+  let formPendienteConfirmar = null;
+  const modalEl = document.getElementById('modalConfirmacion');
+  const bsModal = modalEl ? new bootstrap.Modal(modalEl) : null;
+
+  if (modalEl) {
+    document.getElementById('modalConfirmBtnOk').addEventListener('click', () => {
+      if (formPendienteConfirmar) {
+        formPendienteConfirmar.dataset.confirmado = '1';
+        bsModal.hide();
+        formPendienteConfirmar.requestSubmit ? formPendienteConfirmar.requestSubmit() : formPendienteConfirmar.submit();
+      }
+    });
+  }
+
+  document.querySelectorAll('form[method="post"], form[method="POST"]').forEach(form => {
+    form.addEventListener('submit', function (e) {
+      const msgConfirm = form.dataset.confirm;
+      if (msgConfirm && form.dataset.confirmado !== '1' && bsModal) {
+        e.preventDefault();
+        formPendienteConfirmar = form;
+        document.getElementById('modalConfirmTitulo').innerHTML = '<i class="bi bi-shield-check me-2"></i>' + (form.dataset.confirmTitle || 'Confirmar operación');
+        document.getElementById('modalConfirmCuerpo').innerHTML = msgConfirm;
+        bsModal.show();
+        return;
+      }
+      if (form.dataset.enviando === '1') { e.preventDefault(); return; }
+      form.dataset.enviando = '1';
+      form.querySelectorAll('button[type="submit"], button:not([type])').forEach(btn => {
+        btn.disabled = true;
+      });
+    });
+  });
+</script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

@@ -1,0 +1,41 @@
+{% extends 'prestamos/base.html' %}
+{% load formato %}
+{% block titulo %}Verificación de comprobante{% endblock %}
+{% block contenido %}
+<div class="row justify-content-center mt-4"><div class="col-md-6 col-lg-5">
+  <div class="card p-4">
+    <div class="text-center mb-3">
+      <h5 class="mb-0">{{ config.nombre_empresa }}</h5>
+      <div class="small text-muted">RUC {{ config.ruc }} · Verificación de la constancia de cobranza</div>
+    </div>
+    {% if pago.importe_real_demo %}<p>Demostración · Yape recibido {{ pago.cobrado|soles }} · Aplicado al préstamo académico {{ pago.monto|soles }}</p>{% endif %}
+    {% if not valido %}
+      <div class="alert alert-danger text-center mb-0">
+        <b>CÓDIGO INVÁLIDO O ADULTERADO</b><br>
+        Este comprobante no pudo ser verificado en los registros oficiales de la empresa.
+      </div>
+    {% elif pago.anulado %}
+      <div class="alert alert-danger text-center">
+        <b>COMPROBANTE ANULADO</b><br>
+        El comprobante <b>{{ pago.numero_comprobante }}</b> fue anulado el {{ pago.fecha_anulacion|date:"d/m/Y H:i" }}.
+      </div>
+      <dl class="row small mb-0">
+        <dt class="col-5">Agencia</dt><dd class="col-7">{{ pago.agencia }}</dd>
+      </dl>
+    {% else %}
+      <div class="alert alert-success text-center">
+        <b>COMPROBANTE AUTÉNTICO Y VIGENTE</b><br>
+        {{ pago.numero_comprobante }}
+      </div>
+      <dl class="row small mb-0">
+        <dt class="col-5">Fecha de pago</dt><dd class="col-7">{{ pago.fecha|date:"d/m/Y" }}</dd>
+        <dt class="col-5">Agencia</dt><dd class="col-7">{{ pago.agencia }}</dd>
+        <dt class="col-5">Referencia</dt><dd class="col-7">{{ pago.numero_comprobante }}</dd>
+        <dt class="col-5">{% if pago.importe_real_demo %}Aplicación académica{% else %}Monto pagado{% endif %}</dt><dd class="col-7 fw-bold">{{ pago.monto|soles }}</dd>
+        <dt class="col-5">Medio de pago</dt><dd class="col-7">{{ pago.get_medio_display }}</dd>
+      </dl>
+    {% endif %}
+  </div>
+</div></div>
+{% endblock %}
+

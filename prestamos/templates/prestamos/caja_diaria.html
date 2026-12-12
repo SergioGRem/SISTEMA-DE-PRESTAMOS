@@ -1,0 +1,102 @@
+{% extends 'prestamos/base.html' %}
+{% load formato %}
+{% block titulo %}Caja diaria{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div>
+    <h4 class="mb-0 fw-bold"><i class="bi bi-cash-coin text-primary me-2"></i>Arqueo / Cierre de Caja Diario
+      <span class="text-muted fw-normal fs-6">· {% if agencia_sel %}Sede {{ agencia_sel }}{% else %}Consolidado 5 Agencias{% endif %} · {{ fecha|date:"d/m/Y" }}</span>
+    </h4>
+    <div class="small text-muted">Cobros vigentes del día. El efectivo esperado incluye además el fondo inicial, las entradas y los retiros.</div>
+  </div>
+  <a class="btn btn-outline-dark no-print" target="_blank"
+     href="{% url 'caja_diaria_pdf' %}?fecha={{ fecha|date:'Y-m-d' }}{% if agencia_sel %}&agencia={{ agencia_sel.pk }}{% endif %}">
+    <i class="bi bi-file-earmark-pdf me-1"></i>Imprimir reporte / acta aprobada
+  </a>
+</div>
+
+<div class="mb-3">{% if agencia_sel %}<a class="btn btn-primary" href="{% url 'jornada' agencia_sel.pk %}">Apertura y cierre de hoy · {{ agencia_sel }}</a>{% elif user.es_admin %}{% for ag in agencias %}<a class="btn btn-outline-primary btn-sm" href="{% url 'jornada' ag.pk %}">Caja {{ ag }}</a> {% endfor %}{% endif %}</div>
+<form class="card card-body mb-3 no-print py-3" method="get">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold mb-1">Fecha de caja</label>
+      <input type="date" name="fecha" value="{{ fecha|date:'Y-m-d' }}" class="form-control">
+    </div>
+    {% if user.es_admin %}
+    <div class="col-md-4">
+      <label class="form-label small fw-semibold mb-1">Sucursal / Sede</label>
+      <select name="agencia" class="form-select">
+        <option value="">Consolidado todas las agencias</option>
+        {% for ag in agencias %}
+          <option value="{{ ag.pk }}" {% if agencia_sel and agencia_sel.pk == ag.pk %}selected{% endif %}>{{ ag.nombre }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="col-md-3">
+      <button class="btn btn-primary"><i class="bi bi-search me-1"></i>Consultar caja</button>
+    </div>
+  </div>
+</form>
+
+{% if resumen.demo %}
+<div class="alert alert-info">
+  <strong>Arqueo académico</strong> · Los totales reflejan las cuotas aplicadas.
+  <br>Yape real registrado por separado <b>{{ resumen.yape_real|soles }}</b>.
+  {% if resumen.yape_real_anulado %}De ese importe, {{ resumen.yape_real_anulado|soles }} corresponde a aplicaciones anuladas. Verifica cualquier devolución en Yape.{% endif %}
+</div>
+{% endif %}
+<div class="row g-3 mb-3">
+  <div class="col-sm-6 col-xl-3"><div class="card p-3 kpi-card kpi-verde h-100">
+    <div class="text-muted small fw-semibold"><i class="bi bi-safe2 me-1"></i>Cobros en efectivo ({{ resumen.n_efectivo }})</div>
+    <div class="fs-4 fw-bold text-dark">{{ resumen.efectivo|soles }}</div>
+    <div class="text-muted" style="font-size:.76rem">Sin fondo inicial ni movimientos manuales</div>
+  </div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card p-3 kpi-card h-100" style="border-left-color:#742384">
+    <div class="small fw-semibold" style="color:#742384"><i class="bi bi-qr-code-scan me-1"></i>Yape{% if resumen.demo %} académico{% endif %} ({{ resumen.n_yape }})</div>
+    <div class="fs-4 fw-bold" style="color:#742384">{{ resumen.yape|soles }}</div>
+    <div class="text-muted" style="font-size:.76rem">Aplicado a préstamos</div>
+  </div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card p-3 kpi-card kpi-azul h-100">
+    <div class="text-muted small fw-semibold"><i class="bi bi-bank me-1"></i>Transferencias ({{ resumen.n_transferencia }})</div>
+    <div class="fs-4 fw-bold text-primary">{{ resumen.transferencia|soles }}</div>
+    <div class="text-muted" style="font-size:.76rem">Aplicado por transferencia</div>
+  </div></div>
+  <div class="col-sm-6 col-xl-3"><div class="card p-3 border-dark h-100">
+    <div class="text-muted small fw-semibold"><i class="bi bi-check2-all me-1"></i>Total recaudado ({{ resumen.n_total }} op.{% if resumen.anulados %} · {{ resumen.anulados }} anul.{% endif %})</div>
+    <div class="fs-4 fw-bold text-success">{{ resumen.total|soles }}</div>
+    <div class="text-muted" style="font-size:.76rem">Físico: {{ resumen.efectivo|soles }} · Digital: {{ resumen.digital|soles }}</div>
+  </div></div>
+</div>
+
+<div class="card mb-3 overflow-hidden">
+  <div class="card-header bg-white py-2"><b><i class="bi bi-people me-1"></i>Cuadre por Cajero / Usuario</b></div>
+  <div class="table-responsive"><table class="table table-sm mb-0">
+    <thead class="table-light"><tr><th>Cajero</th><th class="text-end">Cobros en efectivo</th><th class="text-end">Yape (digital)</th><th class="text-end">Transferencia (digital)</th><th class="text-end">Total recaudado</th></tr></thead>
+    <tbody>{% for r in por_cajero %}
+      <tr><td class="fw-semibold">{{ r.usuario }}</td><td class="text-end">{{ r.efectivo|soles }}</td><td class="text-end">{{ r.yape|soles }}</td>
+        <td class="text-end">{{ r.transferencia|soles }}</td><td class="text-end fw-bold">{{ r.total|soles }}</td></tr>
+    {% empty %}<tr><td colspan="5" class="text-center text-muted py-3">Sin cobros vigentes en esta fecha.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+
+<div class="card overflow-hidden">
+  <div class="card-header bg-white py-2"><b><i class="bi bi-list-check me-1"></i>Comprobantes Emitidos en el Día</b></div>
+  <div class="table-responsive"><table class="table table-sm mb-0 align-middle">
+    <thead class="table-dark"><tr><th>Hora</th><th>Comprobante</th><th>Agencia</th><th>Préstamo</th><th>Cliente</th><th>Medio / Operación</th><th>Cajero</th><th class="text-end">Monto</th><th>Estado</th></tr></thead>
+    <tbody>{% for pg in pagos %}
+      <tr class="{% if pg.anulado %}text-decoration-line-through text-muted{% endif %}">
+        <td>{{ pg.fecha_hora_registro|date:"H:i" }}</td>
+        <td><a class="fw-semibold" href="{% url 'comprobante' pg.pk %}">{{ pg.numero_comprobante }}</a></td>
+        <td>{{ pg.agencia }}</td>
+        <td><a href="{% url 'prestamo_detalle' pg.prestamo.pk %}">{{ pg.prestamo.codigo }}</a></td>
+        <td>{{ pg.prestamo.cliente.nombre_completo }}</td>
+        <td>{{ pg.get_medio_display }}{% if pg.numero_operacion %} · {{ pg.banco }} {{ pg.numero_operacion }}{% endif %}</td>
+        <td>{{ pg.usuario }}</td>
+        <td class="text-end fw-semibold">{{ pg.monto|soles }}</td>
+        <td>{% if pg.anulado %}<span class="badge bg-danger">Anulado</span>{% else %}<span class="badge bg-success">Vigente</span>{% endif %}</td>
+      </tr>
+    {% empty %}<tr><td colspan="9" class="text-center text-muted py-4">No hay comprobantes registrados en esta fecha.</td></tr>{% endfor %}</tbody>
+  </table></div>
+</div>
+{% endblock %}

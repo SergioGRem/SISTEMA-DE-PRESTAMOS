@@ -1,0 +1,7 @@
+{% extends 'prestamos/base.html' %}{% block contenido %}
+<h3>{% if user.es_admin %}Firmas de gerentes{% else %}Mi equipo · {{ user.agencia }}{% endif %}</h3>
+<table class="table"><tr><th>Trabajador</th><th>Sede</th><th>Firma</th></tr>
+{% for p in equipo %}<tr><td>{{ p }}</td><td>{{ p.agencia }}</td><td><a href="{% url 'firma_equipo' p.pk %}">{% if p.firma %}Reemplazar{% else %}Registrar{% endif %}</a></td></tr>{% endfor %}</table>
+{% if persona %}<form method="post" enctype="multipart/form-data" class="card p-3">{% csrf_token %}
+<label>Imagen de firma autorizada de {{ persona }}</label>{{ form.firma }}{{ form.errors }}
+<button class="btn btn-primary mt-2">Guardar firma</button></form>{% endif %}{% endblock %}

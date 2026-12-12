@@ -1,0 +1,63 @@
+{% extends 'prestamos/base.html' %}
+{% load formato %}
+{% block titulo %}Panel gerencial{% endblock %}
+{% block contenido %}
+{% if demo %}<p class="alert alert-info">Cartera académica · Los totales reflejan los importes aplicados a los préstamos. Consulta los abonos reales de Yape en Caja.</p>{% endif %}
+<h4 class="mb-3">Panel Gerencial de Cartera {% if not user.es_admin %}· Agencia {{ user.agencia }}{% else %}· Consolidado 5 Agencias{% endif %}</h4>
+
+<div class="row g-3 mb-4">
+  <div class="col-sm-6 col-xl-2"><div class="card p-3 h-100">
+    <div class="text-muted small">Capital colocado</div>
+    <div class="fs-5 fw-bold">{{ kpis.colocado|soles }}</div>
+  </div></div>
+  <div class="col-sm-6 col-xl-2"><div class="card p-3 h-100">
+    <div class="text-muted small">Saldo en cartera</div>
+    <div class="fs-5 fw-bold">{{ kpis.saldo_cartera|soles }}</div>
+  </div></div>
+  <div class="col-sm-6 col-xl-2"><div class="card p-3 h-100">
+    <div class="text-muted small">Cuotas vencidas</div>
+    <div class="fs-5 fw-bold text-danger">{{ kpis.vencido|soles }}</div>
+  </div></div>
+  <div class="col-sm-6 col-xl-2"><div class="card p-3 h-100">
+    <div class="text-muted small">Mora por cobrar</div>
+    <div class="fs-5 fw-bold text-danger">{{ kpis.mora_pendiente|soles }}</div>
+  </div></div>
+  <div class="col-sm-6 col-xl-2"><div class="card p-3 h-100">
+    <div class="text-muted small">Total recaudado</div>
+    <div class="fs-5 fw-bold text-success">{{ kpis.recaudado|soles }}</div>
+  </div></div>
+  <div class="col-sm-6 col-xl-2"><div class="card p-3 h-100">
+    <div class="text-muted small">Interés + mora cobrados</div>
+    <div class="fs-5 fw-bold text-primary">{{ kpis.interes_mora_cobrado|soles }}</div>
+  </div></div>
+</div>
+
+<div class="card">
+  <div class="card-header bg-white"><b>Indicadores por Agencia</b></div>
+  <div class="table-responsive"><table class="table table-sm table-hover mb-0 align-middle">
+    <thead class="table-dark"><tr>
+      <th>Agencia</th><th class="text-center">Vigentes</th><th class="text-center">Morosos</th>
+      <th class="text-center">Judiciales</th><th class="text-center">Pagados</th>
+      <th class="text-end">Colocado</th><th class="text-end">Saldo cartera</th>
+      <th class="text-end">Deuda vencida</th><th class="text-end">Mora pend.</th>
+      <th class="text-end">Recaudado</th><th class="text-end">% Morosidad</th>
+    </tr></thead>
+    <tbody>{% for f in filas %}
+      <tr>
+        <td class="fw-semibold">{{ f.agencia.nombre }} ({{ f.agencia.codigo }})</td>
+        <td class="text-center">{{ f.activos }}</td>
+        <td class="text-center text-danger fw-bold">{{ f.morosos }}</td>
+        <td class="text-center">{{ f.judiciales }}</td>
+        <td class="text-center text-muted">{{ f.pagados }}</td>
+        <td class="text-end">{{ f.colocado|soles }}</td>
+        <td class="text-end">{{ f.saldo_cartera|soles }}</td>
+        <td class="text-end text-danger">{{ f.vencido|soles }}</td>
+        <td class="text-end text-danger">{{ f.mora_pendiente|soles }}</td>
+        <td class="text-end text-success">{{ f.recaudado|soles }}</td>
+        <td class="text-end"><span class="badge {% if f.tasa_morosidad > 20 %}bg-danger{% elif f.tasa_morosidad > 0 %}bg-warning text-dark{% else %}bg-success{% endif %}">{{ f.tasa_morosidad }}%</span></td>
+      </tr>
+    {% endfor %}</tbody>
+  </table></div>
+</div>
+{% endblock %}
+

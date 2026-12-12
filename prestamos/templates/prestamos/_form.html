@@ -1,0 +1,28 @@
+{% for f in form.hidden_fields %}{{ f }}{% endfor %}
+{% include 'prestamos/_errores_form.html' %}
+{% for f in form.visible_fields %}
+  {% if f.field.widget.input_type == 'checkbox' %}
+    <div class="form-check mb-3" id="grupo-{{ f.name }}">
+      {{ f }}
+      <label class="form-check-label fw-semibold" for="{{ f.id_for_label }}">
+        {{ f.label }}{% if f.field.required %} <span class="text-danger">*</span>{% endif %}
+      </label>
+      {% if f.help_text %}<div class="form-text">{{ f.help_text }}</div>{% endif %}
+      {% for e in f.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
+    </div>
+  {% else %}
+    <div class="mb-3" id="grupo-{{ f.name }}">
+      <label class="form-label fw-semibold" for="{{ f.id_for_label }}">
+        {{ f.label }}
+        {% if f.field.required %}
+          <span class="text-danger">*</span>
+        {% else %}
+          <span class="text-muted fw-normal small">(opcional)</span>
+        {% endif %}
+      </label>
+      {{ f }}
+      {% if f.help_text %}<div class="form-text">{{ f.help_text }}</div>{% endif %}
+      {% for e in f.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+    </div>
+  {% endif %}
+{% endfor %}

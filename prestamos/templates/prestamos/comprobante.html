@@ -1,0 +1,59 @@
+{% extends 'prestamos/base.html' %}
+{% load formato %}
+{% block titulo %}Comprobante {{ pago.numero_comprobante }}{% endblock %}
+{% block contenido %}
+<div class="row justify-content-center"><div class="col-md-6 col-lg-5">
+  <div class="card p-4">
+    <div class="text-center">
+      <h5 class="mb-0">{{ config.nombre_empresa }}</h5>
+      <div class="small">RUC {{ config.ruc }} · Agencia {{ pago.agencia }}</div>
+      <h6 class="mt-3 mb-0">CONSTANCIA DE COBRANZA</h6>
+      <div class="fw-bold">{{ pago.numero_comprobante }}</div>
+      {% if pago.anulado %}<span class="badge bg-danger mt-1">COMPROBANTE ANULADO</span>{% endif %}
+    </div>
+    <hr>
+    <dl class="row small mb-0">
+      <dt class="col-5">Fecha</dt><dd class="col-7">{{ pago.fecha|date:"d/m/Y" }} <span class="text-muted">(reg. {{ pago.fecha_hora_registro|date:"d/m/Y H:i" }})</span></dd>
+      <dt class="col-5">Cliente</dt><dd class="col-7">{{ pago.prestamo.cliente.nombre_completo }}</dd>
+      <dt class="col-5">{{ pago.prestamo.cliente.tipo_documento }}</dt><dd class="col-7">{{ pago.prestamo.cliente.documento }}</dd>
+      <dt class="col-5">Préstamo</dt><dd class="col-7"><a href="{% url 'prestamo_detalle' pago.prestamo.pk %}">{{ pago.prestamo.codigo }}</a></dd>
+    </dl>
+    <table class="table table-sm small mt-2">
+      <thead><tr><th>Cuota</th><th class="text-end">Mora</th><th class="text-end">Interés</th><th class="text-end">Capital</th><th class="text-end">Total</th></tr></thead>
+      <tbody>{% for d in detalles %}<tr><td>{{ d.cuota.numero }}</td><td class="text-end">{{ d.mora }}</td><td class="text-end">{{ d.interes }}</td>
+        <td class="text-end">{{ d.capital }}</td><td class="text-end">{{ d.total }}</td></tr>{% endfor %}</tbody>
+    </table>
+    <dl class="row small mb-0">
+      {% if pago.importe_real_demo %}<dt class="col-5">Cobro Yape real</dt><dd class="col-7">{{ pago.cobrado|soles }}</dd>{% endif %}
+      <dt class="col-5">{% if pago.importe_real_demo %}Aplicado en demostración{% else %}Total pagado{% endif %}</dt><dd class="col-7 fw-bold">{{ pago.monto|soles }}</dd>
+      <dt class="col-5">Medio</dt><dd class="col-7">{{ pago.get_medio_display }}</dd>
+      {% if pago.medio == 'EFECTIVO' %}
+        <dt class="col-5">Recibido / vuelto</dt><dd class="col-7">{{ pago.monto_recibido|soles }} / {{ pago.vuelto|soles }}</dd>
+      {% else %}
+        {% if pago.banco %}<dt class="col-5">Banco</dt><dd class="col-7">{{ pago.banco }}</dd>{% endif %}
+        <dt class="col-5">N° operación</dt><dd class="col-7">{{ pago.numero_operacion }}</dd>
+        {% if pago.captura %}<dt class="col-5">Captura</dt><dd class="col-7"><a href="{% url 'pago_captura' pago.pk %}" target="_blank">ver constancia</a></dd>{% endif %}
+      {% endif %}
+      <dt class="col-5">Saldo pendiente</dt><dd class="col-7">{{ pago.saldo_despues|soles }}</dd>
+      <dt class="col-5">Atendido por</dt><dd class="col-7">{{ pago.usuario }}</dd>
+    </dl>
+    {% if pago.anulado %}
+      <div class="alert alert-danger small mt-2 mb-0">
+        <b>Anulado</b> el {{ pago.fecha_anulacion|date:"d/m/Y H:i" }} por {{ pago.anulado_por }}:<br>{{ pago.motivo_anulacion }}
+      </div>
+    {% elif pago.prestamo.estado == 'PAGADO' and pago.saldo_despues == 0 %}
+      <div class="alert alert-success mt-2 mb-0 text-center fw-bold">PRÉSTAMO CANCELADO</div>
+    {% endif %}
+    {% if user.es_admin or user.es_gerente %}<a href="{% url 'documento_fiscal' pago.pk %}">Documento tributario</a>{% endif %}
+    <img src="{% url 'qr_recibo' pago.pk %}" width="160" height="160" alt="Escanea con la cámara para verificar este recibo">
+    <div class="d-flex flex-wrap gap-2 mt-3 no-print">
+      <a class="btn btn-primary" target="_blank" href="{% url 'comprobante_pdf' pago.pk %}">Imprimir ticket (PDF)</a>
+      {% if not pago.anulado %}<a class="btn btn-success" target="_blank" href="{{ whatsapp }}">Enviar por WhatsApp</a>{% endif %}
+      <a class="btn btn-outline-dark" target="_blank" href="{{ url_verificacion }}">Verificación QR</a>
+      {% if puede_anular %}<a class="btn btn-outline-danger" href="{% url 'pago_anular' pago.pk %}">Anular pago</a>{% endif %}
+      <a class="btn btn-outline-secondary" href="{% url 'prestamo_detalle' pago.prestamo.pk %}">Volver al préstamo</a>
+    </div>
+  </div>
+</div></div>
+{% endblock %}
+

@@ -1,0 +1,285 @@
+{% extends 'prestamos/base.html' %}
+{% load formato %}
+{% block titulo %}Cobrar · {{ p.codigo }}{% endblock %}
+{% block contenido %}
+<div class="row g-3">
+  <div class="col-lg-5">
+    <div class="card p-3 mb-3">
+      <div class="d-flex justify-content-between align-items-start mb-2">
+        <div>
+          <h5 class="mb-0"><i class="bi bi-cash-stack text-primary me-2"></i>Estado de Cobro · {{ p.codigo }}</h5>
+          <div class="text-muted small">{{ p.cliente.nombre_completo }} · {{ p.cliente.tipo_documento }} {{ p.cliente.documento }}</div>
+        </div>
+        {% if p.estado == 'JUDICIAL' %}<span class="badge bg-dark">JUDICIAL</span>{% endif %}
+      </div>
+      <table class="table table-sm small mb-2">
+        <tr><td>Deuda de cuotas vencidas</td><td class="text-end fw-semibold text-danger">{{ ec.deuda_vencida|soles }}</td></tr>
+        <tr><td>Mora acumulada ({{ p.mora_diaria }}% diario)</td><td class="text-end fw-semibold text-danger">{{ ec.mora_pendiente|soles }}</td></tr>
+        <tr class="table-warning fw-bold"><td>Exigible hoy (vencido + mora + hoy)</td><td class="text-end">{{ ec.a_pagar_hoy|soles }}</td></tr>
+        {% if ec.proxima %}<tr><td>Próxima cuota N° {{ ec.proxima.cuota.numero }} ({{ ec.proxima.cuota.fecha_vencimiento|date:"d/m/Y" }})</td>
+          <td class="text-end">{{ ec.proxima.total_pendiente|soles }}</td></tr>{% endif %}
+        <tr class="table-light fw-semibold"><td>Total para cancelar préstamo</td><td class="text-end">{{ ec.total_adeudado|soles }}</td></tr>
+      </table>
+      <div class="d-flex flex-wrap gap-1">
+        {% if ec.a_pagar_hoy %}<button type="button" class="btn btn-sm btn-outline-danger fw-semibold" data-monto="{{ ec.a_pagar_hoy|stringformat:'.2f' }}"><i class="bi bi-lightning-charge me-1"></i>Exigible hoy</button>{% endif %}
+        {% if ec.proxima %}<button type="button" class="btn btn-sm btn-outline-primary" data-monto="{{ ec.proxima.total_pendiente|stringformat:'.2f' }}">Cuota N° {{ ec.proxima.cuota.numero }}</button>{% endif %}
+        <button type="button" class="btn btn-sm btn-outline-dark" data-monto="{{ ec.total_adeudado|stringformat:'.2f' }}">Liquidar todo</button>
+      </div>
+    </div>
+
+    <!-- Simulador de imputación en vivo (Mora -> Interés -> Capital) -->
+    <div class="card p-3 border-primary border-opacity-25 bg-white" id="card-imputacion">
+      <div class="d-flex justify-content-between align-items-center mb-2">
+        <span class="small fw-bold text-uppercase text-primary"><i class="bi bi-calculator me-1"></i>Distribución en vivo del pago</span>
+        <span class="badge bg-light text-dark border">Mora → Interés → Capital</span>
+      </div>
+      <div id="imp-body" class="small">
+        <div class="row text-center g-2 mb-2">
+          <div class="col-4"><div class="p-2 rounded bg-light"><div class="text-muted" style="font-size:.75rem">A Mora</div><div class="fw-bold text-danger">S/ <span id="imp-mora">0.00</span></div></div></div>
+          <div class="col-4"><div class="p-2 rounded bg-light"><div class="text-muted" style="font-size:.75rem">A Interés</div><div class="fw-bold text-primary">S/ <span id="imp-int">0.00</span></div></div></div>
+          <div class="col-4"><div class="p-2 rounded bg-light"><div class="text-muted" style="font-size:.75rem">A Capital</div><div class="fw-bold text-success">S/ <span id="imp-cap">0.00</span></div></div></div>
+        </div>
+        <div class="d-flex justify-content-between border-top pt-2">
+          <span class="text-muted">Cuotas aplicadas:</span>
+          <span class="fw-semibold" id="imp-cuotas">-</span>
+        </div>
+        <div class="d-flex justify-content-between">
+          <span class="text-muted">Nuevo saldo tras cobro:</span>
+          <span class="fw-bold">S/ <span id="imp-saldo">-</span></span>
+        </div>
+        <div id="imp-alertas" class="mt-2"></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="col-lg-7"><div class="card p-4">
+    <h5 class="mb-3"><i class="bi bi-receipt-cutoff text-primary me-2"></i>Registrar Pago en Ventanilla</h5>
+    <form method="post" enctype="multipart/form-data" novalidate id="form-pago"
+          data-confirm-title="Confirmar Registro de Pago"
+          data-confirm="¿Confirma registrar este cobro y emitir el comprobante oficial?">{% csrf_token %}
+      {% include 'prestamos/_errores_form.html' %}
+      <div class="row">
+        <div class="col-md-6 mb-3">
+          <label class="form-label fw-semibold">{{ form.monto.label }} <span class="text-danger">*</span></label>
+          <div class="input-group">
+            <span class="input-group-text fw-bold">S/</span>
+            {{ form.monto }}
+          </div>
+          {% for e in form.monto.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+        </div>
+        <div class="col-md-6 mb-3">
+          <label class="form-label fw-semibold">{{ form.medio.label }} <span class="text-danger">*</span></label>
+          {{ form.medio }}
+          {% for e in form.medio.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+        </div>
+      </div>
+
+      <div data-medio="EFECTIVO" class="panel-medio">
+        <div class="row p-3 rounded-3 bg-light border mx-0 mb-3">
+          <div class="col-md-6 mb-2 mb-md-0">
+            <label class="form-label fw-semibold">Efectivo recibido <span class="text-muted fw-normal small">(opcional)</span></label>
+            <div class="input-group">
+              <span class="input-group-text">S/</span>
+              {{ form.monto_recibido }}
+            </div>
+            <div class="form-text">Vacío = pago exacto (vuelto máx. S/ 200).</div>
+            {% for e in form.monto_recibido.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+          </div>
+          <div class="col-md-6">
+            <label class="form-label fw-semibold">Vuelto a entregar</label>
+            <input class="form-control fw-bold bg-white" id="vuelto" readonly placeholder="Pago exacto">
+          </div>
+        </div>
+      </div>
+
+      <div data-medio="YAPE" class="panel-medio">
+        {% if yape_demo %}{% include "prestamos/yape_demo.html" %}{% endif %}
+        <div class="yape-box mb-3 shadow-sm">
+          <div class="row align-items-center g-3">
+            <div class="col-md-5 text-center">
+              {% if config.yape_qr %}
+                <div class="bg-white p-2 rounded-3 d-inline-block shadow">
+                  <img src="{{ config.yape_qr.url }}" alt="QR Yape" class="img-fluid rounded" style="max-height:210px">
+                </div>
+              {% else %}
+                <div class="alert alert-warning small text-dark mb-0">Suba el QR oficial en Admin → Empresa y Yape.</div>
+              {% endif %}
+            </div>
+            <div class="col-md-7">
+              <div class="d-flex align-items-center justify-content-between mb-1">
+                <span class="badge bg-light text-dark fw-bold">PAGO CON YAPE QR</span>
+                
+              </div>
+              <div class="small opacity-75">Monto exacto a yapear:</div>
+              <div class="fs-3 yape-cyan mb-2">S/ <span id="yape-monto-live">0.00</span></div>
+              <div class="small mb-1"><i class="bi bi-person-check me-1"></i><b>Titular:</b> {{ config.yape_titular|default:"-" }}</div>
+              <div class="small d-flex align-items-center gap-2 mb-2">
+                <span><i class="bi bi-phone me-1"></i><b>Celular:</b> <span id="txt-num-yape">{{ config.yape_numero|default:"-" }}</span></span>
+                {% if config.yape_numero %}
+                  <button type="button" class="btn btn-sm btn-outline-light py-0 px-2" id="btn-copiar-yape" style="font-size:.75rem">
+                    <i class="bi bi-clipboard"></i> Copiar
+                  </button>
+                {% endif %}
+              </div>
+              <div class="small opacity-75" style="font-size:.8rem">
+                Verifique el ingreso en el aplicativo Yape de la empresa e ingrese los 6–12 dígitos del N° de operación.
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div data-medio="TRANSFERENCIA" class="panel-medio">
+        <div class="p-3 rounded-3 bg-light border mb-3">
+          <div class="small mb-2" style="white-space:pre-line"><b><i class="bi bi-bank me-1"></i>Cuentas bancarias autorizadas:</b>
+{{ config.cuentas_bancarias|default:"(no configuradas)" }}</div>
+          <div>
+            <label class="form-label fw-semibold">{{ form.banco.label }} <span class="text-danger">*</span></label>
+            {{ form.banco }}
+            {% for e in form.banco.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+          </div>
+        </div>
+      </div>
+
+      <div data-medio="YAPE TRANSFERENCIA" class="panel-medio">
+        <div class="row">
+          <div class="col-md-6 mb-3">
+            <label class="form-label fw-semibold">{{ form.numero_operacion.label }} <span class="text-danger">*</span></label>
+            {{ form.numero_operacion }}
+            <div class="form-text" id="help-operacion">Código único del comprobante digital.</div>
+            {% for e in form.numero_operacion.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+          </div>
+          <div class="col-md-6 mb-3">
+            <label class="form-label fw-semibold">Captura del pago <span class="text-muted fw-normal small">(opcional)</span></label>
+            {{ form.captura }}
+            <div class="form-text">PNG/JPG/WEBP máx. 3 MB.</div>
+            {% for e in form.captura.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+            <div id="preview-captura" class="mt-2 d-none">
+              <img id="img-preview-captura" class="img-thumbnail" style="max-height:95px" alt="Vista previa voucher">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="d-flex flex-wrap gap-2 align-items-center pt-2">
+        <button class="btn btn-primary btn-lg fw-semibold px-4" type="submit">
+          <i class="bi bi-check2-circle me-1"></i>Confirmar pago y emitir constancia
+        </button>
+        <a class="btn btn-outline-secondary" href="{% url 'prestamo_detalle' p.pk %}">Cancelar</a>
+      </div>
+    </form>
+  </div></div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const medio = document.getElementById('id_medio');
+  const monto = document.getElementById('id_monto');
+  const recibido = document.getElementById('id_monto_recibido');
+  const vuelto = document.getElementById('vuelto');
+  const formPago = document.getElementById('form-pago');
+  const yapeMontoLive = document.getElementById('yape-monto-live');
+  const helpOp = document.getElementById('help-operacion');
+  const inpCaptura = document.getElementById('id_captura');
+
+  function mostrar(limpiarOcultos = false) {
+    document.querySelectorAll('.panel-medio').forEach(p => {
+      const visible = p.dataset.medio.split(' ').includes(medio.value);
+      p.style.display = visible ? '' : 'none';
+      if (!visible && limpiarOcultos) {
+        p.querySelectorAll('input:not([type="file"]):not([readonly]), select').forEach(inp => { inp.value = ''; });
+      }
+    });
+    if (helpOp) {
+      helpOp.textContent = medio.value === 'YAPE'
+        ? 'Ingrese los 6 a 12 dígitos numéricos del voucher de Yape.'
+        : 'Ingrese el código de operación bancaria (6 a 30 caracteres).';
+    }
+    calcularVuelto();
+    actualizarConfirmacion();
+  }
+
+  function actualizarConfirmacion() {
+    const m = (parseFloat(monto.value) || 0).toFixed(2);
+    const medTxt = medio.options[medio.selectedIndex]?.text || medio.value;
+    if (yapeMontoLive) yapeMontoLive.textContent = {% if yape_demo %}'1.00'{% else %}m{% endif %};
+    formPago.dataset.confirm = `¿Confirma registrar el pago por <b>S/ ${m}</b> mediante <b>${medTxt}</b> y generar su comprobante oficial?`;
+  }
+
+  function calcularVuelto() {
+    const v = (parseFloat(recibido.value) || 0) - (parseFloat(monto.value) || 0);
+    vuelto.value = recibido.value ? (v >= 0 ? 'S/ ' + v.toFixed(2) : 'Falta S/ ' + (-v).toFixed(2)) : '';
+    vuelto.classList.toggle('text-danger', recibido.value && v < 0);
+    vuelto.classList.toggle('text-success', recibido.value && v >= 0);
+  }
+
+  let timerSim = null;
+  function simularImputacion() {
+    actualizarConfirmacion();
+    clearTimeout(timerSim);
+    const val = monto.value;
+    const alertasEl = document.getElementById('imp-alertas');
+    if (!val || parseFloat(val) <= 0) {
+      alertasEl.innerHTML = '';
+      return;
+    }
+    timerSim = setTimeout(async () => {
+      try {
+        const r = await fetch(`{% url 'api_simular_pago' p.pk %}?monto=${encodeURIComponent(val)}`);
+        const d = await r.json();
+        if (!d.ok) {
+          alertasEl.innerHTML = d.mensaje ? `<div class="alert alert-danger py-1 px-2 small mb-0">${d.mensaje}</div>` : '';
+          return;
+        }
+        document.getElementById('imp-mora').textContent = d.mora;
+        document.getElementById('imp-int').textContent = d.interes;
+        document.getElementById('imp-cap').textContent = d.capital;
+        document.getElementById('imp-saldo').textContent = d.saldo_despues;
+        document.getElementById('imp-cuotas').textContent = d.cuotas.map(
+          c => `#${c.numero} (${c.liquidada ? 'Liquidada' : 'Parcial'})`
+        ).join(', ') || '-';
+        let badges = [];
+        if (d.cancela_prestamo) {
+          badges.push(`<div class="alert alert-success py-1 px-2 small mb-0"><i class="bi bi-award-fill me-1"></i><b>Cancela el préstamo completo</b> (pasa a estado PAGADO y color negro).</div>`);
+        } else if (d.congela_mora) {
+          badges.push(`<div class="alert alert-info py-1 px-2 small mb-0"><i class="bi bi-snow2 me-1"></i><b>Regla de amortización activa:</b> detiene el cobro de mora por el resto del mes actual.</div>`);
+        }
+        alertasEl.innerHTML = badges.join('');
+      } catch (_) {}
+    }, 120);
+  }
+
+  document.querySelectorAll('[data-monto]').forEach(b => b.addEventListener('click', () => {
+    monto.value = b.dataset.monto;
+    calcularVuelto();
+    simularImputacion();
+  }));
+
+  const btnCopiar = document.getElementById('btn-copiar-yape');
+  if (btnCopiar) {
+    btnCopiar.addEventListener('click', () => {
+      navigator.clipboard.writeText(document.getElementById('txt-num-yape').textContent.trim());
+      btnCopiar.innerHTML = '<i class="bi bi-check2"></i> Copiado';
+      setTimeout(() => { btnCopiar.innerHTML = '<i class="bi bi-clipboard"></i> Copiar'; }, 1800);
+    });
+  }
+
+  if (inpCaptura) {
+    inpCaptura.addEventListener('change', () => {
+      const wrap = document.getElementById('preview-captura');
+      const img = document.getElementById('img-preview-captura');
+      if (inpCaptura.files && inpCaptura.files[0]) {
+        img.src = URL.createObjectURL(inpCaptura.files[0]);
+        wrap.classList.remove('d-none');
+      } else {
+        wrap.classList.add('d-none');
+      }
+    });
+  }
+
+  medio.addEventListener('change', () => mostrar(true));
+  monto.addEventListener('input', () => { calcularVuelto(); simularImputacion(); });
+  recibido.addEventListener('input', calcularVuelto);
+  mostrar(); calcularVuelto(); simularImputacion();
+</script>
+{% endblock %}

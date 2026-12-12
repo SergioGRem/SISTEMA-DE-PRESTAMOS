@@ -1,0 +1,201 @@
+{% extends 'prestamos/base.html' %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{% block contenido %}
+<div class="row justify-content-center"><div class="col-lg-8 col-xl-7"><div class="card p-4">
+  <div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+    <div>
+      <h4 class="mb-0"><i class="bi bi-person-vcard text-primary me-2"></i>{{ titulo }}</h4>
+      <div class="small text-muted">Los campos marcados con <span class="text-danger fw-bold">*</span> son obligatorios.</div>
+    </div>
+    {% if config.modo_pruebas %}
+      <span class="badge bg-warning text-dark"><i class="bi bi-sliders me-1"></i>Modo pruebas: sin límite de edad</span>
+    {% endif %}
+  </div>
+
+  <form method="post" novalidate id="form-cliente">{% csrf_token %}
+    {% include 'prestamos/_errores_form.html' %}
+
+    <!-- Bloque superior: DNI + Dígito Verificador (opcional) + Botón Consultar RENIEC -->
+    <div class="p-3 rounded-3 bg-light border mb-3">
+      <div class="row g-2 align-items-start">
+        <div class="col-sm-5">
+          <label class="form-label fw-semibold" for="{{ form.dni.id_for_label }}">DNI (8 dígitos) o RUC (11 dígitos) <span class="text-danger">*</span></label>
+          {{ form.dni }}
+          {% for e in form.dni.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+        </div>
+        <div class="col-sm-3">
+          <label class="form-label fw-semibold" for="{{ form.digito_verificador.id_for_label }}">
+            Cód. Verif. <span class="text-muted fw-normal small">(opc.)</span>
+          </label>
+          <div class="input-group">
+            <span class="input-group-text fw-bold">-</span>
+            {{ form.digito_verificador }}
+          </div>
+          {% for e in form.digito_verificador.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+        </div>
+        <div class="col-sm-4">
+          <label class="form-label d-none d-sm-block">&nbsp;</label>
+          <button type="button" id="btn-reniec" class="btn btn-primary w-100" {% if form.dni.field.disabled %}disabled{% endif %}>
+            <span id="spn-reniec" class="spinner-border spinner-border-sm me-1 d-none"></span>
+            <i class="bi bi-search me-1" id="ico-reniec"></i>Consultar RENIEC
+          </button>
+        </div>
+      </div>
+      <div class="form-text mt-1">Al ingresar los 8 dígitos se consulta RENIEC automáticamente. El cód. verificador es opcional (si lo escribe, valida el dígito tras el guion del DNI).</div>
+      <div id="msg-reniec" class="mt-2"></div>
+    </div>
+
+    <div class="row mb-3"><div class="col"><label>Razón social (RUC de empresa)</label>{{ form.razon_social }}{{ form.razon_social.errors }}</div><div class="col"><label>DNI del representante</label>{{ form.dni_representante }}{{ form.dni_representante.errors }}</div></div>
+    <p class="small text-muted">Para una empresa, los nombres, apellidos y fecha de nacimiento siguientes son del representante.</p>
+
+    <div class="d-flex justify-content-between align-items-center mb-1">
+      <span class="small fw-semibold text-uppercase text-muted">Identidad del titular</span>
+      <div class="form-check form-switch small d-none" id="wrap-editar-manual">
+        <input class="form-check-input" type="checkbox" id="chk-editar-manual">
+        <label class="form-check-label" for="chk-editar-manual">Editar nombres manualmente</label>
+      </div>
+    </div>
+    <div class="row g-3 mb-3">
+      <div class="col-md-4">
+        <label class="form-label fw-semibold" for="{{ form.nombres.id_for_label }}">Nombres <span class="text-danger">*</span></label>
+        {{ form.nombres }}
+        {% for e in form.nombres.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+      </div>
+      <div class="col-md-4">
+        <label class="form-label fw-semibold" for="{{ form.apellido_paterno.id_for_label }}">Apellido paterno <span class="text-danger">*</span></label>
+        {{ form.apellido_paterno }}
+        {% for e in form.apellido_paterno.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+      </div>
+      <div class="col-md-4">
+        <label class="form-label fw-semibold" for="{{ form.apellido_materno.id_for_label }}">Apellido materno <span class="text-danger">*</span></label>
+        {{ form.apellido_materno }}
+        {% for e in form.apellido_materno.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+      </div>
+    </div>
+
+    <!-- Contacto y Nacimiento -->
+    <div class="row g-3 mb-3">
+      <div class="col-md-4">
+        <label class="form-label fw-semibold" for="{{ form.fecha_nacimiento.id_for_label }}">Fecha de nacimiento <span class="text-danger">*</span></label>
+        {{ form.fecha_nacimiento }}
+        <div class="form-text">{% if config.modo_pruebas %}Cualquier fecha pasada.{% else %}De {{ config.edad_minima }} a {{ config.edad_maxima }} años.{% endif %}</div>
+        {% for e in form.fecha_nacimiento.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+      </div>
+      <div class="col-md-4">
+        <label class="form-label fw-semibold" for="{{ form.celular.id_for_label }}">Celular (WhatsApp) <span class="text-danger">*</span></label>
+        {{ form.celular }}
+        <div class="form-text">9 dígitos (inicia en 9, único).</div>
+        {% for e in form.celular.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+      </div>
+      <div class="col-md-4">
+        <label class="form-label fw-semibold" for="{{ form.email.id_for_label }}">Correo <span class="text-muted fw-normal small">(opcional)</span></label>
+        {{ form.email }}
+        <div class="form-text">Para recordatorios por email.</div>
+        {% for e in form.email.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+      </div>
+    </div>
+
+    <div class="row g-3 mb-4">
+      <div class="col-md-8">
+        <label class="form-label fw-semibold" for="{{ form.direccion.id_for_label }}">Dirección domiciliaria <span class="text-danger">*</span></label>
+        {{ form.direccion }}
+        <div class="form-text">Incluya vía (Av./Jr./Calle) y número (mín. 6 caracteres).</div>
+        {% for e in form.direccion.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+      </div>
+      <div class="col-md-4">
+        <label class="form-label fw-semibold" for="{{ form.agencia.id_for_label }}">Agencia / Sede <span class="text-danger">*</span></label>
+        {{ form.agencia }}
+        {% for e in form.agencia.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+      </div>
+    </div>
+
+    <div class="d-flex gap-2">
+      <button class="btn btn-primary px-4 fw-semibold"><i class="bi bi-check2-circle me-1"></i>Guardar cliente</button>
+      <a class="btn btn-outline-secondary" href="{% url 'clientes' %}">Cancelar</a>
+    </div>
+  </form>
+</div></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const dniInp = document.getElementById('id_dni');
+  const dvInp = document.getElementById('id_digito_verificador');
+  const btnReniec = document.getElementById('btn-reniec');
+  const spnReniec = document.getElementById('spn-reniec');
+  const icoReniec = document.getElementById('ico-reniec');
+  const msgReniec = document.getElementById('msg-reniec');
+  const camposNombre = ['id_nombres', 'id_apellido_paterno', 'id_apellido_materno'].map(id => document.getElementById(id));
+  const wrapManual = document.getElementById('wrap-editar-manual');
+  const chkManual = document.getElementById('chk-editar-manual');
+  let ultimoDniConsultado = '';
+
+  function bloquearNombres(bloq) {
+    camposNombre.forEach(el => {
+      if (!el) return;
+      el.readOnly = bloq;
+      el.classList.toggle('bg-light', bloq);
+    });
+  }
+
+  if (chkManual) {
+    chkManual.addEventListener('change', () => bloquearNombres(!chkManual.checked));
+  }
+
+  async function consultarReniec(forzar = false) {
+    if (!dniInp || dniInp.disabled) return;
+    const dni = (dniInp.value || '').trim();
+    if (dni.length !== 8 || !/^\d{8}$/.test(dni)) {
+      if (forzar) {
+        msgReniec.innerHTML = `<div class="alert alert-warning py-1 px-2 small mb-0"><i class="bi bi-exclamation-circle me-1"></i>Ingrese los 8 dígitos numéricos del DNI para consultar RENIEC.</div>`;
+      } else {
+        msgReniec.innerHTML = '';
+      }
+      return;
+    }
+    if (!forzar && dni === ultimoDniConsultado) return;
+    ultimoDniConsultado = dni;
+
+    spnReniec.classList.remove('d-none');
+    icoReniec.classList.add('d-none');
+    btnReniec.disabled = true;
+
+    try {
+      const r = await fetch(`{% url 'api_reniec_dni' %}?dni=${dni}`);
+      const d = await r.json();
+      if (d.ya_registrado) {
+        bloquearNombres(false);
+        wrapManual.classList.add('d-none');
+        msgReniec.innerHTML = `<div class="alert alert-danger py-2 px-3 small mb-0"><i class="bi bi-x-octagon-fill me-1"></i><b>DNI duplicado:</b> ${d.mensaje}</div>`;
+      } else if (d.ok) {
+        document.getElementById('id_nombres').value = d.nombres;
+        document.getElementById('id_apellido_paterno').value = d.apellido_paterno;
+        document.getElementById('id_apellido_materno').value = d.apellido_materno;
+        if (dvInp && d.digito_verificador) {
+          dvInp.value = d.digito_verificador;
+        }
+        bloquearNombres(true);
+        chkManual.checked = false;
+        wrapManual.classList.remove('d-none');
+        msgReniec.innerHTML = `<div class="alert alert-success py-2 px-3 small mb-0"><i class="bi bi-patch-check-fill me-1"></i><b>Identidad verificada (${d.fuente}):</b> ${d.apellido_paterno} ${d.apellido_materno}, ${d.nombres} · Cód. verificador: <b>${d.digito_verificador}</b></div>`;
+      } else {
+        bloquearNombres(false);
+        wrapManual.classList.add('d-none');
+        msgReniec.innerHTML = `<div class="alert alert-warning py-2 px-3 small mb-0"><i class="bi bi-info-circle-fill me-1"></i>${d.mensaje || 'Ingrese los nombres manualmente.'}</div>`;
+      }
+    } catch (_) {
+      msgReniec.innerHTML = `<div class="alert alert-secondary py-1 px-2 small mb-0">Error de red al consultar padrón; puede completar los campos manualmente.</div>`;
+    } finally {
+      spnReniec.classList.add('d-none');
+      icoReniec.classList.remove('d-none');
+      btnReniec.disabled = false;
+    }
+  }
+
+  if (dniInp && !dniInp.disabled) {
+    dniInp.addEventListener('input', () => {
+      if ((dniInp.value || '').trim().length === 8) consultarReniec(false);
+    });
+    btnReniec.addEventListener('click', () => consultarReniec(true));
+  }
+</script>
+{% endblock %}

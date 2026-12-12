@@ -1,0 +1,47 @@
+{% extends 'prestamos/base.html' %}
+{% block titulo %}Bitácora de auditoría{% endblock %}
+{% block contenido %}
+<h4 class="mb-3">Bitácora de Auditoría Inmutable</h4>
+<form class="card card-body mb-3" method="get">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-5">
+      <label class="form-label">Buscar referencia, detalle o usuario</label>
+      <input name="q" value="{{ q }}" class="form-control" placeholder="Código, comprobante, DNI, usuario...">
+    </div>
+    <div class="col-md-4">
+      <label class="form-label">Acción</label>
+      <select name="accion" class="form-select">
+        <option value="">Todas las acciones</option>
+        {% for a in acciones %}<option value="{{ a }}" {% if a == accion_sel %}selected{% endif %}>{{ a }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="col-md-3 d-flex gap-2">
+      <button class="btn btn-primary">Filtrar</button>
+      <a class="btn btn-outline-secondary" href="{% url 'bitacora_lista' %}">Limpiar</a>
+    </div>
+  </div>
+</form>
+
+<div class="card"><div class="table-responsive">
+<table class="table table-sm table-hover mb-0 small align-middle">
+  <thead class="table-dark"><tr><th>Fecha / Hora</th><th>Acción</th><th>Usuario</th><th>Agencia</th><th>Entidad</th><th>Referencia</th><th>Detalle</th><th>IP</th></tr></thead>
+  <tbody>{% for b in pagina %}
+    <tr>
+      <td class="text-nowrap">{{ b.fecha_hora|date:"d/m/Y H:i:s" }}</td>
+      <td><span class="badge bg-secondary">{{ b.accion }}</span></td>
+      <td>{{ b.usuario|default:"-" }}</td>
+      <td>{{ b.agencia|default:"-" }}</td>
+      <td>{{ b.entidad }}</td>
+      <td class="fw-semibold">{{ b.referencia }}</td>
+      <td>{{ b.detalle }}</td>
+      <td class="text-muted">{{ b.ip }}</td>
+    </tr>
+  {% empty %}<tr><td colspan="8" class="text-center text-muted py-3">Sin eventos registrados.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% if pagina.has_other_pages %}<div class="mt-2 small">
+  {% if pagina.has_previous %}<a href="?q={{ q }}&accion={{ accion_sel }}&page={{ pagina.previous_page_number }}">« anterior</a>{% endif %}
+  Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}
+  {% if pagina.has_next %}<a href="?q={{ q }}&accion={{ accion_sel }}&page={{ pagina.next_page_number }}">siguiente »</a>{% endif %}
+</div>{% endif %}
+{% endblock %}
+

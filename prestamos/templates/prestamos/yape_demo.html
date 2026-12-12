@@ -1,0 +1,34 @@
+<section class="alert alert-info" id="android-avisos" data-url="{% url 'yape_pendientes' %}">
+  <strong>Demostración · Cobro real S/ 1,00</strong>
+  <p>El monto del formulario se aplica al préstamo académico. Verifica el movimiento en tu Yape y elige el aviso de quien pagó.</p>
+  <label for="aviso-android">Aviso del teléfono receptor</label>
+  <select id="aviso-android" class="form-select" name="aviso_android"><option value="">Selecciona un aviso recibido</option></select>
+  <small aria-live="polite" id="estado-android">Esperando el aviso del Android…</small>
+</section>
+<script>
+(() => {
+  const root = document.getElementById('android-avisos');
+  const select = document.getElementById('aviso-android');
+  const estado = document.getElementById('estado-android');
+  async function actualizar() {
+    if (!root.getClientRects().length) return;
+    try {
+      const respuesta = await fetch(root.dataset.url, {cache: 'no-store'});
+      if (!respuesta.ok) throw Error();
+      const {avisos} = await respuesta.json();
+      const previo = select.value;
+      select.replaceChildren(new Option('Selecciona un aviso recibido', ''));
+      for (const aviso of avisos) {
+        const hora = new Date(aviso.instante).toLocaleTimeString('es-PE');
+        select.add(new Option(hora + ' · ' + aviso.pagador + ' · S/ 1,00', aviso.id));
+      }
+      select.value = previo;
+      estado.textContent = avisos.length ? avisos.length + ' aviso(s) por asignar' : 'Esperando un pago de S/ 1 desde Android…';
+    } catch {
+      estado.textContent = 'No se pudo consultar la caja. Reintentando…';
+    }
+  }
+  setInterval(actualizar, 3000);
+  actualizar();
+})();
+</script>

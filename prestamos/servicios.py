@@ -1,0 +1,665 @@
+"""Lógica de negocio: fechas, cronograma (método francés), mora, estado de cuenta,
+colores, registro de pagos y notificaciones.
+
+Toda la aritmética monetaria usa Decimal redondeado a 2 decimales (ROUND_HALF_UP).
+"""
+import calendar
+from dateutil.relativedelta import relativedelta
+from dataclasses import dataclass, field
+from datetime import date, timedelta
+from decimal import ROUND_HALF_UP, Decimal
+import sys
+
+from django.conf import settings
+from django.core.cache import cache
+from django.core.exceptions import ValidationError
+from django.core.files.base import ContentFile
+from django.db import transaction
+from django.utils import timezone
+
+from .auditoria import registrar_evento
+from .models import Agencia, AvisoYape, JornadaCaja, Cliente, Configuracion, Cuota, DetallePago, Notificacion, Pago, Prestamo
+from .validadores import (BANCOS_VALIDOS, MAX_VUELTO_EFECTIVO, validar_operacion_transferencia,
+                          validar_operacion_yape)
+
+CENT = Decimal('0.01')
+CERO = Decimal('0.00')
+
+
+def r2(valor):
+    return Decimal(valor).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+# ---------------------------------------------------------------- fechas
+
+def hoy(config=None):
+    """Fecha 'de hoy' del sistema. En modo pruebas puede ser una fecha simulada."""
+    config = config or Configuracion.obtener()
+    if config.modo_pruebas and config.fecha_simulada:
+        return config.fecha_simulada
+    return timezone.localdate()
+
+
+def fin_de_mes(d):
+    return date(d.year, d.month, calendar.monthrange(d.year, d.month)[1])
+
+
+def semana(d):
+    """(lunes, domingo) de la semana que contiene d."""
+    lunes = d - timedelta(days=d.weekday())
+    return lunes, lunes + timedelta(days=6)
+
+
+def calcular_edad(nacimiento, referencia):
+    return referencia.year - nacimiento.year - (
+        (referencia.month, referencia.day) < (nacimiento.month, nacimiento.day)
+    )
+
+
+# ---------------------------------------------------------------- cronograma
+
+def tasa_periodica(tea, dias=30):
+    """TEA (%) -> tasa efectiva del periodo de `dias` días (año comercial de 360)."""
+    base = Decimal(1) + Decimal(tea) / Decimal(100)
+    return base ** (Decimal(dias) / Decimal(360)) - Decimal(1)
+
+
+def generar_cronograma(monto, tea, plazo, fecha_inicio, dias=30, mensual=False):
+    """Cronograma de cuota fija (método francés). Devuelve lista de dicts."""
+    monto = r2(monto)
+    i = tasa_periodica(tea, dias)
+    n = int(plazo)
+    if i == 0:
+        cuota = r2(monto / n)
+    else:
+        cuota = r2(monto * i / (Decimal(1) - (Decimal(1) + i) ** -n))
+    saldo = monto
+    filas = []
+    for k in range(1, n + 1):
+        interes = r2(saldo * i)
+        if k == n:
+            capital = saldo
+        else:
+            capital = min(max(cuota - interes, CERO), saldo)
+        filas.append({
+            'numero': k,
+            'fecha_vencimiento': fecha_inicio + (relativedelta(months=k) if mensual else timedelta(days=dias * k)),
+            'saldo_inicial': saldo,
+            'capital': capital,
+            'interes': interes,
+            'monto': capital + interes,
+        })
+        saldo -= capital
+    return filas
+
+
+def cuota_fija_estimada(monto, tea, plazo, dias=30):
+    filas = generar_cronograma(monto, tea, plazo, date.today(), dias)
+    return filas[0]['monto'] if filas else CERO
+
+
+# ---------------------------------------------------------------- mora
+
+def periodos_congelados(pagos):
+    """Un pago que amortiza deuda vencida detiene la mora desde el día siguiente al
+    pago hasta el fin de ese mes. Devuelve lista de (fecha_pago, fin_de_mes)."""
+    return [(p.fecha, fin_de_mes(p.fecha)) for p in pagos if p.congela_mora]
+
+
+def mora_acumulada(cuota, hasta, pagos_cuota, congelados, tasa_diaria):
+    """Mora total generada por la cuota desde su vencimiento hasta `hasta` (inclusive).
+
+    - Corre 1 x tasa diaria sobre el saldo (capital + interés) vencido de la cuota.
+    - El pago de un día reduce el saldo a partir del día siguiente (la mora de ese
+      día se cobra en el mismo pago).
+    - Los días dentro de un periodo congelado no generan mora.
+
+    pagos_cuota: lista de (fecha, monto_capital_mas_interes) aplicados a la cuota.
+    """
+    venc = cuota.fecha_vencimiento
+    if hasta <= venc:
+        return CERO
+    tasa = Decimal(tasa_diaria) / Decimal(100)
+    inicio, fin = venc + timedelta(days=1), hasta + timedelta(days=1)  # [inicio, fin)
+
+    cortes = {inicio, fin}
+    for f, _ in pagos_cuota:
+        cortes.add(f + timedelta(days=1))
+    for p, eom in congelados:
+        cortes.add(p + timedelta(days=1))
+        cortes.add(eom + timedelta(days=1))
+    cortes = sorted(c for c in cortes if inicio <= c <= fin)
+
+    mora = Decimal(0)
+    for a, b in zip(cortes, cortes[1:]):
+        congelado = any(p < a <= eom for p, eom in congelados)
+        if congelado:
+            continue
+        pagado = sum((m for f, m in pagos_cuota if f < a), Decimal(0))
+        pendiente = cuota.monto - pagado
+        if pendiente <= 0:
+            break
+        mora += r2(pendiente * tasa * (b - a).days)
+    return mora
+
+
+# ---------------------------------------------------------------- estado de cuenta
+
+@dataclass
+class InfoCuota:
+    cuota: Cuota
+    pendiente: Decimal
+    mora_generada: Decimal
+    mora_pendiente: Decimal
+    dias_atraso: int
+    estado: str  # PAGADA | VENCIDA | HOY | SEMANA | PENDIENTE
+    color: str   # negro | rojo | amarillo | verde | ''
+
+    @property
+    def total_pendiente(self):
+        return self.pendiente + self.mora_pendiente
+
+    @property
+    def interes_pendiente(self):
+        return self.cuota.interes - self.cuota.interes_pagado
+
+    @property
+    def capital_pendiente(self):
+        return self.cuota.capital - self.cuota.capital_pagado
+
+
+@dataclass
+class EstadoCuenta:
+    prestamo: Prestamo
+    fecha: date
+    cuotas: list = field(default_factory=list)
+
+    @property
+    def es_moroso(self):
+        return any(c.estado == 'VENCIDA' for c in self.cuotas)
+
+    @property
+    def dias_atraso(self):
+        return max((c.dias_atraso for c in self.cuotas), default=0)
+
+    @property
+    def deuda_vencida(self):
+        return sum((c.pendiente for c in self.cuotas if c.estado == 'VENCIDA'), CERO)
+
+    @property
+    def mora_pendiente(self):
+        return sum((c.mora_pendiente for c in self.cuotas), CERO)
+
+    @property
+    def saldo_cuotas(self):
+        return sum((c.pendiente for c in self.cuotas), CERO)
+
+    @property
+    def total_adeudado(self):
+        return self.saldo_cuotas + self.mora_pendiente
+
+    @property
+    def a_pagar_hoy(self):
+        """Lo vencido + mora + cuota que vence hoy."""
+        return sum((c.total_pendiente for c in self.cuotas if c.estado in ('VENCIDA', 'HOY')), CERO)
+
+    @property
+    def proxima(self):
+        return next((c for c in self.cuotas if c.estado != 'PAGADA'), None)
+
+    @property
+    def cuotas_pagadas(self):
+        return sum(1 for c in self.cuotas if c.estado == 'PAGADA')
+
+    @property
+    def estado_texto(self):
+        p = self.prestamo
+        if p.estado == Prestamo.ACTIVO and self.es_moroso:
+            return 'Moroso'
+        return p.get_estado_display()
+
+    @property
+    def color(self):
+        """Color de la fila del préstamo en la lista principal."""
+        p = self.prestamo
+        if p.estado == Prestamo.PAGADO:
+            return 'negro'
+        if p.estado != Prestamo.ACTIVO and p.estado != Prestamo.JUDICIAL:
+            return ''
+        if self.es_moroso:
+            return 'rojo'
+        if any(c.estado == 'HOY' for c in self.cuotas):
+            return 'amarillo'
+        if any(c.estado == 'SEMANA' for c in self.cuotas):
+            return 'verde'
+        lunes, domingo = semana(self.fecha)
+        del_periodo = [
+            c for c in self.cuotas
+            if (c.cuota.fecha_vencimiento.year, c.cuota.fecha_vencimiento.month)
+            == (self.fecha.year, self.fecha.month)
+            or lunes <= c.cuota.fecha_vencimiento <= domingo
+        ]
+        if del_periodo and all(c.estado == 'PAGADA' for c in del_periodo):
+            return 'negro'
+        return ''
+
+
+def _clasificar(cuota, pendiente, fecha, mora_pend=CERO):
+    venc = cuota.fecha_vencimiento
+    if pendiente <= 0 and mora_pend <= 0:
+        return 'PAGADA', 'negro'
+    if venc < fecha:
+        return 'VENCIDA', 'rojo'
+    if venc == fecha:
+        return 'HOY', 'amarillo'
+    lunes, domingo = semana(fecha)
+    if lunes <= venc <= domingo:
+        return 'SEMANA', 'verde'
+    return 'PENDIENTE', ''
+
+
+def estado_cuenta(prestamo, fecha=None):
+    """Calcula el estado de cuenta del préstamo a la fecha indicada (por defecto hoy())."""
+    fecha = fecha or hoy()
+    pagos = [p for p in prestamo.pagos.all() if not p.anulado and p.fecha <= fecha]
+    congelados = periodos_congelados(pagos)
+    pagos_fecha = {p.id: p.fecha for p in pagos}
+    ec = EstadoCuenta(prestamo=prestamo, fecha=fecha)
+    for cuota in prestamo.cuotas.all():
+        detalles = [d for d in cuota.detalles.all() if d.pago_id in pagos_fecha]
+        pagos_cuota = sorted((pagos_fecha[d.pago_id], d.capital + d.interes) for d in detalles)
+        pendiente = cuota.monto - sum((m for _, m in pagos_cuota), CERO)
+        mora_pagada = sum((d.mora for d in detalles), CERO)
+        mora_gen = mora_acumulada(cuota, fecha, pagos_cuota, congelados, prestamo.mora_diaria)
+        mora_pend = max(mora_gen - mora_pagada, CERO)
+        estado, color = _clasificar(cuota, pendiente, fecha, mora_pend)
+        dias = (fecha - cuota.fecha_vencimiento).days if estado == 'VENCIDA' else 0
+        ec.cuotas.append(InfoCuota(cuota, pendiente, mora_gen, mora_pend, dias, estado, color))
+    return ec
+
+
+def puede_enviar_judicial(ec, config=None):
+    config = config or Configuracion.obtener()
+    if ec.prestamo.estado != Prestamo.ACTIVO or not ec.es_moroso:
+        return False
+    return config.modo_pruebas or ec.dias_atraso >= config.dias_para_judicial
+
+
+# ---------------------------------------------------------------- préstamos
+
+@transaction.atomic
+def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitada=None, requiere_ejemplar=False):
+    config = Configuracion.obtener()
+    if not tyc_aceptado:
+        raise ValidationError('El cliente debe aceptar los Términos y Condiciones.')
+    cliente = Cliente.objects.select_for_update().get(pk=cliente.pk)
+    if not usuario.es_admin and cliente.agencia_id != usuario.agencia_id:
+        raise ValidationError('Solo el personal de la agencia del cliente puede registrarle préstamos.')
+    if usuario.email and cliente.email and usuario.email.lower() == cliente.email.lower():
+        raise ValidationError('Conflicto de interés: un empleado no puede registrarse préstamos a sí mismo.')
+    monto = r2(monto)
+    if monto < config.monto_minimo_vigente:
+        raise ValidationError(f'El monto mínimo es S/ {config.monto_minimo_vigente}.')
+    if config.monto_maximo and not config.modo_pruebas and monto > config.monto_maximo:
+        raise ValidationError(f'El monto máximo permitido es S/ {config.monto_maximo}.')
+    if not (config.plazo_minimo <= int(plazo) <= config.plazo_maximo):
+        raise ValidationError(f'El plazo debe estar entre {config.plazo_minimo} y {config.plazo_maximo} meses.')
+    disponible = cliente.cupo_disponible
+    if monto > disponible:
+        raise ValidationError(f'Cupo disponible: S/ {disponible}. Cada préstamo ocupa su importe hasta la cancelación total.')
+    if not config.modo_pruebas:
+        if cliente.prestamos.filter(fecha_judicial__isnull=False).exists():
+            raise ValidationError('Cliente bloqueado por antecedente de proceso judicial en la empresa.')
+        edad_actual = calcular_edad(cliente.fecha_nacimiento, hoy(config))
+        if edad_actual < config.edad_minima or (edad_actual + (int(plazo) / 12.0)) > config.edad_maxima:
+            raise ValidationError('La edad del cliente más el plazo del préstamo supera el límite permitido.')
+    agencia = Agencia.objects.select_for_update().get(pk=cliente.agencia_id)
+    agencia.ultimo_prestamo += 1
+    agencia.save(update_fields=['ultimo_prestamo'])
+    p = Prestamo.objects.create(
+        codigo=f'{agencia.codigo}-P{agencia.ultimo_prestamo:06d}',
+        cliente=cliente,
+        agencia=agencia,
+        monto=r2(monto),
+        tea=config.tea,
+        mora_diaria=config.mora_diaria,
+        plazo_meses=plazo,
+        dias_entre_cuotas=config.dias_entre_cuotas, mes_calendario=config.dias_entre_cuotas == 30,
+        fecha_solicitada=fecha_solicitada if config.modo_pruebas else None,
+        tyc_aceptado=True, requiere_ejemplar=requiere_ejemplar,
+        fecha_tyc=timezone.now(),
+        tyc_texto=config.terminos_condiciones,
+        empresa_snapshot=f'{config.nombre_empresa} | RUC {config.ruc} | {config.direccion_empresa}',
+        registrado_por=usuario,
+    )
+    registrar_evento('PRESTAMO_CREADO', usuario=usuario, agencia=agencia, entidad='Prestamo',
+                     referencia=p.codigo, detalle=f'Cliente {cliente.dni}, monto S/ {p.monto}, {plazo} meses.')
+    if 'test' not in sys.argv:
+        cache.delete_many(['pend_firma_v1:all', f'pend_firma_v1:{agencia.id}'])
+    return p
+
+
+@transaction.atomic
+def firmar_prestamo(prestamo, gerente, ejemplar=None):
+    """El gerente de la agencia (o el administrador general) firma el contrato: se desembolsa y recién ahí se genera el cronograma."""
+    prestamo = Prestamo.objects.select_for_update().get(pk=prestamo.pk)
+    if prestamo.estado != Prestamo.PENDIENTE:
+        raise ValidationError('Solo se pueden firmar préstamos pendientes.')
+    es_gerente_sede = gerente.es_gerente and gerente.agencia_id == prestamo.agencia_id
+    if not (es_gerente_sede or gerente.es_admin):
+        raise ValidationError('Solo el gerente de la agencia o el administrador pueden firmar este contrato.')
+    if prestamo.requiere_ejemplar and not ejemplar:
+        raise ValidationError('Adjunte el contrato completo firmado por el cliente y la empresa.')
+    if ejemplar:
+        if not ejemplar.startswith(b'%PDF-') or b'%%EOF' not in ejemplar[-1024:] or len(ejemplar)>8*1024*1024:
+            raise ValidationError('Se requiere un ejemplar PDF de hasta 8 MB.')
+        prestamo.ejemplar_firmado = ejemplar
+    if not gerente.firma:
+        raise ValidationError('El firmante debe registrar su firma en "Mi firma" antes de firmar contratos.')
+    config = Configuracion.obtener()
+    fecha = prestamo.fecha_solicitada if (config.modo_pruebas and prestamo.fecha_solicitada) else hoy(config)
+    filas = generar_cronograma(prestamo.monto, prestamo.tea, prestamo.plazo_meses, fecha,
+                               prestamo.dias_entre_cuotas, mensual=prestamo.mes_calendario)
+    Cuota.objects.bulk_create([Cuota(prestamo=prestamo, **f) for f in filas])
+    prestamo.fecha_prestamo = fecha
+    prestamo.cuota_fija = filas[0]['monto']
+    prestamo.estado = Prestamo.ACTIVO
+    prestamo.gerente_firmante = gerente
+    prestamo.fecha_firma = timezone.now()
+    try:
+        gerente.firma.open('rb')
+        firma_bytes = gerente.firma.read()
+        gerente.firma.close()
+        prestamo.firma_snapshot.save(f'contrato_{prestamo.codigo}.png', ContentFile(firma_bytes), save=False)
+    except Exception as exc:
+        raise ValidationError('No se pudo conservar la firma del responsable.') from exc
+    prestamo.save()
+    from .pdf import pdf_contrato
+    prestamo.contrato_archivado = pdf_contrato(prestamo)
+    prestamo.save(update_fields=['contrato_archivado'])
+    nota_auto = ' [AUTO-FIRMA DE SOLICITUD PROPIA]' if prestamo.registrado_por_id == gerente.id else ''
+    registrar_evento('PRESTAMO_FIRMADO', usuario=gerente, agencia=prestamo.agencia, entidad='Prestamo',
+                     referencia=prestamo.codigo, detalle=f'Desembolsado con fecha {fecha:%d/%m/%Y}.{nota_auto}')
+    if 'test' not in sys.argv:
+        cache.delete_many(['pend_firma_v1:all', f'pend_firma_v1:{prestamo.agencia_id}'])
+    return prestamo
+
+
+@transaction.atomic
+def rechazar_prestamo(prestamo, gerente, motivo):
+    if prestamo.estado != Prestamo.PENDIENTE:
+        raise ValidationError('Solo se pueden rechazar préstamos pendientes.')
+    if not (gerente.es_admin or (gerente.es_gerente and gerente.agencia_id == prestamo.agencia_id)):
+        raise ValidationError('No autorizado.')
+    prestamo.estado = Prestamo.RECHAZADO
+    prestamo.motivo_rechazo = motivo
+    prestamo.save(update_fields=['estado', 'motivo_rechazo'])
+    registrar_evento('PRESTAMO_RECHAZADO', usuario=gerente, agencia=prestamo.agencia, entidad='Prestamo',
+                     referencia=prestamo.codigo, detalle=motivo)
+    if 'test' not in sys.argv:
+        cache.delete_many(['pend_firma_v1:all', f'pend_firma_v1:{prestamo.agencia_id}'])
+
+
+@transaction.atomic
+def enviar_a_judicial(prestamo, usuario, motivo):
+    prestamo = Prestamo.objects.select_for_update().get(pk=prestamo.pk)
+    if not (usuario.es_admin or (usuario.es_gerente and usuario.agencia_id == prestamo.agencia_id)):
+        raise ValidationError('Solo el gerente de la agencia puede enviar a judicial.')
+    ec = estado_cuenta(prestamo)
+    if not puede_enviar_judicial(ec):
+        raise ValidationError('El préstamo no cumple los días de atraso para enviarlo a judicial.')
+    prestamo.estado = Prestamo.JUDICIAL
+    prestamo.fecha_judicial = ec.fecha
+    prestamo.motivo_judicial = motivo
+    prestamo.enviado_judicial_por = usuario
+    prestamo.save()
+    registrar_evento('PRESTAMO_JUDICIAL', usuario=usuario, agencia=prestamo.agencia, entidad='Prestamo',
+                     referencia=prestamo.codigo, detalle=motivo)
+    return prestamo
+
+
+# ---------------------------------------------------------------- pagos
+
+@transaction.atomic
+def registrar_pago(prestamo, monto, medio, usuario, monto_recibido=None,
+                   numero_operacion='', banco='', captura=None, aviso_id=None):
+    prestamo = Prestamo.objects.select_for_update().get(pk=prestamo.pk)
+    if prestamo.estado not in (Prestamo.ACTIVO, Prestamo.JUDICIAL):
+        raise ValidationError('Solo se registran pagos de préstamos vigentes o en judicial.')
+    monto = r2(monto)
+    if monto <= 0:
+        raise ValidationError('El monto debe ser mayor a cero.')
+    if usuario.email and prestamo.cliente.email and usuario.email.lower() == prestamo.cliente.email.lower():
+        raise ValidationError('Conflicto de interés: un empleado no puede registrarse pagos a su propio préstamo.')
+
+    config = Configuracion.obtener()
+    fecha = hoy(config)
+    ahora = timezone.now()
+    reciente = prestamo.pagos.filter(
+        anulado=False, usuario=usuario, monto=monto, medio=medio,
+        fecha_hora_registro__gte=ahora - timedelta(seconds=5),
+    ).first()
+    demo = getattr(settings, 'YAPE_DEMO', False) and medio == Pago.YAPE
+    if reciente and not demo:
+        raise ValidationError(
+            f'Posible doble envío detectado: ya se registró un pago idéntico hace unos segundos ({reciente.numero_comprobante}).'
+        )
+    ultimo = prestamo.pagos.filter(anulado=False).order_by('-fecha').first()
+    if ultimo and ultimo.fecha > fecha:
+        raise ValidationError('Ya existe un pago con fecha posterior a la fecha actual del sistema.')
+
+    numero_operacion = (numero_operacion or '').strip()
+    banco = ' '.join((banco or '').split()).upper() if medio == Pago.TRANSFERENCIA else ''
+    vuelto = None
+    aviso = None
+    if medio == Pago.EFECTIVO:
+        if not usuario.agencia_id and not config.modo_pruebas:
+            raise ValidationError('Para cobrar efectivo físico en ventanilla, el usuario debe tener una agencia asignada.')
+        numero_operacion = ''
+        if monto_recibido is None:
+            monto_recibido = monto
+        monto_recibido = r2(monto_recibido)
+        if monto_recibido < monto:
+            raise ValidationError('El efectivo recibido es menor al monto a pagar.')
+        vuelto = monto_recibido - monto
+        if vuelto > MAX_VUELTO_EFECTIVO:
+            raise ValidationError(f'El vuelto (S/ {vuelto}) supera el límite máximo permitido (S/ {MAX_VUELTO_EFECTIVO}).')
+    elif medio == Pago.YAPE:
+        monto_recibido = None
+        if not (config.yape_numero and config.yape_titular):
+            raise ValidationError('La empresa aún no ha configurado su cuenta oficial de Yape.')
+        numero_operacion = validar_operacion_yape(numero_operacion)
+        if demo:
+            if not config.yape_qr:
+                raise ValidationError('Cargue el QR real del titular antes de cobrar.')
+            agencia_caja = usuario.agencia_id or prestamo.agencia_id
+            aviso = AvisoYape.objects.select_for_update().filter(
+                pk=aviso_id, agencia_id=agencia_caja, agencia__codigo=settings.YAPE_AGENCIA,
+                instante__gte=timezone.now()-timedelta(hours=24)).first()
+            if not aviso or aviso.pago_id:
+                raise ValidationError('Seleccione un aviso Android vigente y sin asignar de esta sede.')
+            if Pago.objects.filter(medio=medio, numero_operacion=numero_operacion, importe_real_demo__isnull=False).exists():
+                raise ValidationError('Ya se utilizó esta operación de Yape, incluso si se anuló su aplicación académica.')
+        if Pago.objects.filter(anulado=False, medio=medio, banco='', numero_operacion=numero_operacion).exists():
+            raise ValidationError('Ese número de operación de Yape ya fue registrado en otro pago.')
+    elif medio == Pago.TRANSFERENCIA:
+        monto_recibido = None
+        if not banco or banco not in BANCOS_VALIDOS:
+            raise ValidationError('Seleccione una entidad financiera válida de la lista.')
+        numero_operacion = validar_operacion_transferencia(numero_operacion)
+        if Pago.objects.filter(anulado=False, medio=medio, banco=banco, numero_operacion=numero_operacion).exists():
+            raise ValidationError('Ese número de operación bancaria ya fue registrado en otro pago.')
+    else:
+        raise ValidationError('Medio de pago no válido.')
+
+    ec = estado_cuenta(prestamo, fecha)
+    if monto > ec.total_adeudado:
+        raise ValidationError(f'El monto excede la deuda total (S/ {ec.total_adeudado}).')
+
+    agencia_id = usuario.agencia_id or prestamo.agencia_id
+    agencia = Agencia.objects.select_for_update().get(pk=agencia_id)
+    if JornadaCaja.objects.filter(agencia=agencia, fecha=fecha, rendido__isnull=False).exists():
+        raise ValidationError('Caja rendida. Registre la operación en una jornada abierta.')
+    agencia.ultimo_comprobante += 1
+    agencia.save(update_fields=['ultimo_comprobante'])
+
+    pago = Pago.objects.create(
+        numero_comprobante=f'{agencia.codigo}-{agencia.ultimo_comprobante:08d}',
+        prestamo=prestamo, agencia=agencia, usuario=usuario, fecha=fecha, monto=monto,
+        medio=medio, importe_real_demo=Decimal("1.00") if demo else None,
+        monto_recibido=monto_recibido, vuelto=vuelto,
+        numero_operacion=numero_operacion, banco=banco, captura=captura,
+    )
+
+    if aviso:
+        aviso.pago = pago
+        aviso.save(update_fields=["pago"])
+
+    restante = monto
+    tot_mora = tot_int = tot_cap = CERO
+    congela = False
+    for info in ec.cuotas:
+        if restante <= 0:
+            break
+        if info.total_pendiente <= 0:
+            continue
+        cuota = info.cuota
+        a_mora = min(restante, info.mora_pendiente); restante -= a_mora
+        a_int = min(restante, info.interes_pendiente); restante -= a_int
+        a_cap = min(restante, info.capital_pendiente); restante -= a_cap
+        if a_mora + a_int + a_cap <= 0:
+            continue
+        DetallePago.objects.create(pago=pago, cuota=cuota, mora=a_mora, interes=a_int, capital=a_cap)
+        cuota.mora_pagada += a_mora
+        cuota.interes_pagado += a_int
+        cuota.capital_pagado += a_cap
+        mora_restante_cuota = info.mora_pendiente - a_mora
+        if cuota.pendiente <= 0 and mora_restante_cuota <= 0:
+            cuota.fecha_pago_total = fecha
+        cuota.save()
+        if info.estado == 'VENCIDA' and (a_mora + a_int + a_cap) > 0:
+            congela = True
+        tot_mora += a_mora; tot_int += a_int; tot_cap += a_cap
+
+    pago.mora_pagada, pago.interes_pagado, pago.capital_pagado = tot_mora, tot_int, tot_cap
+    pago.congela_mora = congela
+    pago.saldo_despues = ec.total_adeudado - monto
+    pago.save()
+
+    if pago.saldo_despues <= CERO and not prestamo.cuotas.exclude(fecha_pago_total__isnull=False).exists():
+        prestamo.estado = Prestamo.PAGADO
+        prestamo.save(update_fields=['estado'])
+    registrar_evento('PAGO_REGISTRADO', usuario=usuario, agencia=agencia, entidad='Pago',
+                     referencia=pago.numero_comprobante,
+                     detalle=f'Préstamo {prestamo.codigo}, S/ {pago.monto} ({pago.medio}).')
+    return pago
+
+
+@transaction.atomic
+def anular_pago(pago, usuario, motivo):
+    """Anula el último pago vigente de un préstamo (solo gerente de la sede o admin),
+    revirtiendo exactamente capital, interés y mora aplicados a cada cuota."""
+    pago = Pago.objects.select_for_update().select_related('prestamo').get(pk=pago.pk)
+    Agencia.objects.select_for_update().get(pk=pago.agencia_id)
+    if JornadaCaja.objects.filter(agencia_id=pago.agencia_id,fecha=pago.fecha,rendido__isnull=False).exists():
+        raise ValidationError('El pago pertenece a una caja rendida.')
+    if pago.anulado:
+        raise ValidationError('Este pago ya se encuentra anulado.')
+    prestamo = Prestamo.objects.select_for_update().get(pk=pago.prestamo_id)
+    es_gerente_sede = usuario.es_gerente and (
+        usuario.agencia_id == pago.agencia_id or usuario.agencia_id == prestamo.agencia_id
+    )
+    if not (usuario.es_admin or es_gerente_sede):
+        raise ValidationError('Solo el gerente de la agencia o el administrador pueden anular pagos.')
+    motivo = (motivo or '').strip()
+    if len(motivo) < 10:
+        raise ValidationError('Indique un motivo detallado (mínimo 10 caracteres).')
+
+    ultimo_vigente = prestamo.pagos.filter(anulado=False).order_by('-fecha', '-id').first()
+    if ultimo_vigente and ultimo_vigente.pk != pago.pk:
+        raise ValidationError(
+            f'Solo se puede anular el último pago vigente ({ultimo_vigente.numero_comprobante}) '
+            f'para mantener la integridad del cálculo de mora y cuotas.'
+        )
+
+    for det in pago.detalles.select_related('cuota'):
+        c = det.cuota
+        c.mora_pagada = max(c.mora_pagada - det.mora, CERO)
+        c.interes_pagado = max(c.interes_pagado - det.interes, CERO)
+        c.capital_pagado = max(c.capital_pagado - det.capital, CERO)
+        if c.pendiente > 0:
+            c.fecha_pago_total = None
+        else:
+            ult_det = (c.detalles.exclude(pago=pago)
+                       .filter(pago__anulado=False)
+                       .select_related('pago')
+                       .order_by('-pago__fecha', '-pago__id')
+                       .first())
+            c.fecha_pago_total = ult_det.pago.fecha if ult_det else None
+        c.save()
+
+    pago.anulado = True
+    pago.fecha_anulacion = timezone.now()
+    pago.anulado_por = usuario
+    pago.motivo_anulacion = motivo
+    pago.save(update_fields=['anulado', 'fecha_anulacion', 'anulado_por', 'motivo_anulacion'])
+
+    if prestamo.estado == Prestamo.PAGADO:
+        prestamo.estado = Prestamo.JUDICIAL if prestamo.fecha_judicial else Prestamo.ACTIVO
+        prestamo.save(update_fields=['estado'])
+    registrar_evento('PAGO_ANULADO', usuario=usuario, agencia=pago.agencia, entidad='Pago',
+                     referencia=pago.numero_comprobante,
+                     detalle=f'Préstamo {prestamo.codigo}, S/ {pago.monto}. Motivo: {motivo}')
+    return pago
+
+
+# ---------------------------------------------------------------- notificaciones
+
+def mensaje_cuota(cuota, total, tipo, config):
+    c = cuota.prestamo.cliente
+    fecha = cuota.fecha_vencimiento.strftime('%d/%m/%Y')
+    if tipo == Notificacion.PREVIO:
+        txt = f'le recordamos que su cuota N° {cuota.numero} de S/ {total} vence el {fecha}.'
+    elif tipo == Notificacion.HOY:
+        txt = f'su cuota N° {cuota.numero} de S/ {total} vence HOY {fecha}.'
+    else:
+        txt = (f'su cuota N° {cuota.numero} venció el {fecha}. Monto a pagar con mora: S/ {total}. '
+               f'La mora es de {cuota.prestamo.mora_diaria}% diario.')
+    return f'Estimado(a) {c.nombres}, {txt} Préstamo {cuota.prestamo.codigo}. {config.nombre_empresa}.'
+
+
+def generar_notificaciones(fecha=None, enviar_correo=True):
+    """Crea avisos (en sistema y por correo) para cuotas próximas, de hoy y vencidas.
+    Pensado para ejecutarse una vez al día. Es idempotente por (cuota, tipo, fecha)."""
+    config = Configuracion.obtener()
+    fecha = fecha or hoy(config)
+    creadas = 0
+    prestamos = (Prestamo.objects.filter(estado=Prestamo.ACTIVO)
+                 .select_related('cliente')
+                 .prefetch_related('pagos', 'cuotas__detalles'))
+    aviso = fecha + timedelta(days=config.dias_aviso_previo)
+    for prestamo in prestamos:
+        ec = estado_cuenta(prestamo, fecha)
+        for info in ec.cuotas:
+            venc = info.cuota.fecha_vencimiento
+            if info.estado == 'PAGADA':
+                continue
+            if venc == aviso:
+                tipo = Notificacion.PREVIO
+            elif venc == fecha:
+                tipo = Notificacion.HOY
+            elif info.estado == 'VENCIDA' and info.dias_atraso in (1, 7, 15, 30):
+                tipo = Notificacion.VENCIDO
+            else:
+                continue
+            total = info.total_pendiente
+            notif, nueva = Notificacion.objects.get_or_create(
+                cuota=info.cuota, tipo=tipo, fecha=fecha,
+                defaults={'mensaje': mensaje_cuota(info.cuota, total, tipo, config)},
+            )
+            creadas += int(nueva)
+    if enviar_correo:
+        from .correo import enviar_pendientes
+        enviar_pendientes()
+    return creadas
+

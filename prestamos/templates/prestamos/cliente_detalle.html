@@ -1,0 +1,35 @@
+{% extends 'prestamos/base.html' %}
+{% load formato %}
+{% block titulo %}{{ cliente.nombre_completo }}{% endblock %}
+{% block contenido %}
+<div class="row g-3">
+  <div class="col-lg-4"><div class="card p-3">
+    <h5>{{ cliente.nombre_completo }}</h5>
+    <dl class="row small mb-0">
+      <dt class="col-5">Cupo disponible</dt><dd class="col-7">{{ cliente.cupo_disponible|soles }}</dd>
+      <dt class="col-5">{{ cliente.tipo_documento }}</dt><dd class="col-7">{{ cliente.documento }}</dd>
+      <dt class="col-5">Nacimiento</dt><dd class="col-7">{{ cliente.fecha_nacimiento|date:"d/m/Y" }} ({{ edad }} años)</dd>
+      <dt class="col-5">Celular</dt><dd class="col-7">{{ cliente.celular }}</dd>
+      <dt class="col-5">Correo</dt><dd class="col-7">{{ cliente.email|default:"-" }}</dd>
+      <dt class="col-5">Dirección</dt><dd class="col-7">{{ cliente.direccion }}</dd>
+      <dt class="col-5">Agencia</dt><dd class="col-7">{{ cliente.agencia }}</dd>
+    </dl>
+    <div class="mt-3 d-flex gap-2">
+      <a class="btn btn-sm btn-outline-secondary" href="{% url 'cliente_editar' cliente.pk %}">Editar</a>
+      {% if puede_prestar %}<a class="btn btn-sm btn-primary" href="{% url 'prestamo_nuevo' %}?dni={{ cliente.dni }}">Nuevo préstamo</a>{% endif %}
+    </div>
+  </div></div>
+  <div class="col-lg-8"><div class="card p-3">
+    <h5>Préstamos</h5>
+    <table class="table table-sm">
+      <thead><tr><th>Código</th><th>Fecha</th><th class="text-end">Monto</th><th>Plazo</th><th>Estado</th></tr></thead>
+      <tbody>{% for p in prestamos %}
+        <tr><td><a href="{% url 'prestamo_detalle' p.pk %}">{{ p.codigo }}</a></td>
+            <td>{{ p.fecha_prestamo|date:"d/m/Y"|default:"-" }}</td><td class="text-end">{{ p.monto|soles }}</td>
+            <td>{{ p.plazo_meses }} meses</td><td>{{ p.get_estado_display }}</td></tr>
+      {% empty %}<tr><td colspan="5" class="text-muted">Sin préstamos.</td></tr>{% endfor %}</tbody>
+    </table>
+  </div></div>
+</div>
+{% endblock %}
+

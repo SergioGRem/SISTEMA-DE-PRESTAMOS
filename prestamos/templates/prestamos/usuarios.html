@@ -1,0 +1,24 @@
+{% extends 'prestamos/base.html' %}
+{% block titulo %}Personal y sedes{% endblock %}
+{% block contenido %}
+<div class="d-flex justify-content-between align-items-center mb-3">
+  <h4 class="mb-0">Personal por Sede y Administradores</h4>
+  <a class="btn btn-primary" href="{% url 'usuario_nuevo' %}">+ Nuevo usuario</a>
+</div>
+<div class="card"><div class="table-responsive">
+<table class="table table-sm table-hover mb-0 align-middle">
+  <thead class="table-dark"><tr><th>Usuario</th><th>Nombre completo</th><th>Rol</th><th>Agencia / Sede</th><th>Firma</th><th>Estado</th><th></th></tr></thead>
+  <tbody>{% for u in usuarios %}
+    <tr>
+      <td class="fw-semibold">{{ u.username }}</td>
+      <td>{{ u.get_full_name|default:"-" }}</td>
+      <td>{{ u.get_rol_display }}</td>
+      <td>{{ u.agencia|default:"Global (Empresa)" }}</td>
+      <td>{% if u.firma %}<span class="badge bg-info text-dark">Registrada</span>{% else %}-{% endif %}</td>
+      <td>{% if u.is_active %}<span class="badge bg-success">Activo</span>{% else %}<span class="badge bg-secondary">Inactivo</span>{% endif %}</td>
+      <td class="text-end"><a class="btn btn-sm btn-outline-primary" href="{% url 'usuario_editar' u.pk %}">Editar / Clave</a></td>
+    </tr>
+  {% endfor %}</tbody>
+</table></div></div>
+{% endblock %}
+

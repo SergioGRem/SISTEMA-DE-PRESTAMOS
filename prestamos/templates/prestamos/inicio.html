@@ -1,0 +1,126 @@
+{% extends 'prestamos/base.html' %}
+{% load formato %}
+{% block titulo %}Préstamos{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-center mb-3 gap-2">
+  <div>
+    <h4 class="mb-0 fw-bold"><i class="bi bi-journal-check text-primary me-2"></i>Cartera de Préstamos
+      {% if not request.GET.q and not request.GET.estado %}
+        <span class="text-muted fw-normal fs-6">— Vigentes del mes actual + morosos{% if user.agencia and not request.GET.agencia %} · Sede {{ user.agencia }}{% endif %}</span>
+      {% endif %}
+    </h4>
+  </div>
+  <div class="d-flex gap-2 no-print">
+    <a class="btn btn-sm btn-outline-primary" href="{% url 'cliente_nuevo' %}"><i class="bi bi-person-plus me-1"></i>Nuevo cliente</a>
+    <a class="btn btn-sm btn-primary fw-semibold" href="{% url 'prestamo_nuevo' %}"><i class="bi bi-plus-lg me-1"></i>Nuevo préstamo</a>
+  </div>
+</div>
+
+<!-- Tarjetas KPI de semáforo del profesor -->
+<div class="row g-2 mb-3 no-print">
+  <div class="col-6 col-lg-3">
+    <div class="card p-2 px-3 kpi-card kpi-azul">
+      <div class="small text-muted">Visibles en lista</div>
+      <div class="fs-5 fw-bold">{{ resumen.total }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card p-2 px-3 kpi-card kpi-roja" style="background:#fff5f5">
+      <div class="small fw-semibold" style="color:#991b1b"><i class="bi bi-exclamation-circle-fill me-1"></i>Morosos (Rojo)</div>
+      <div class="fs-5 fw-bold" style="color:#991b1b">{{ resumen.morosos }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card p-2 px-3 kpi-card kpi-amarilla" style="background:#fefce8">
+      <div class="small fw-semibold" style="color:#713f12"><i class="bi bi-clock-fill me-1"></i>Vencen hoy (Amarillo)</div>
+      <div class="fs-5 fw-bold" style="color:#713f12">{{ resumen.hoy }}</div>
+    </div>
+  </div>
+  <div class="col-6 col-lg-3">
+    <div class="card p-2 px-3 kpi-card kpi-verde" style="background:#f0fdf4">
+      <div class="small fw-semibold" style="color:#14532d"><i class="bi bi-calendar-week-fill me-1"></i>Esta semana (Verde)</div>
+      <div class="fs-5 fw-bold" style="color:#14532d">{{ resumen.semana }}</div>
+    </div>
+  </div>
+</div>
+
+<form class="card card-body mb-3 no-print py-3" method="get">
+  <div class="row g-2 align-items-end">
+    <div class="col-md-4">
+      <label class="form-label small fw-semibold mb-1"><i class="bi bi-search me-1"></i>Buscar cliente o préstamo</label>
+      {{ form.q }}
+    </div>
+    <div class="col-md-3">
+      <label class="form-label small fw-semibold mb-1">Filtro de estado</label>
+      {{ form.estado }}
+    </div>
+    <div class="col-md-2">
+      <label class="form-label small fw-semibold mb-1">Sucursal / Sede</label>
+      {{ form.agencia }}
+    </div>
+    <div class="col-md-3 d-flex gap-2">
+      <button class="btn btn-primary flex-grow-1"><i class="bi bi-funnel me-1"></i>Aplicar</button>
+      <a class="btn btn-outline-secondary" href="{% url 'inicio' %}" title="Restablecer vista inicial"><i class="bi bi-arrow-counterclockwise"></i></a>
+      <a class="btn btn-success" href="{% url 'exportar_excel' %}?{{ params }}" title="Exportar a Excel"><i class="bi bi-file-earmark-excel me-1"></i>Excel</a>
+    </div>
+  </div>
+  <div class="d-flex flex-wrap justify-content-between align-items-center mt-2 pt-1">
+    <div class="form-text mb-0">
+      <i class="bi bi-eye-slash me-1"></i>Pagados, judiciales y clientes de otras sucursales están ocultos por defecto hasta que los busque o filtre.
+    </div>
+    <div class="leyenda small mt-1 mt-md-0">
+      <span style="background:#fee2e2;color:#991b1b">● Moroso</span>
+      <span style="background:#fef08a;color:#713f12">● Vence hoy</span>
+      <span style="background:#dcfce7;color:#14532d">● Semana actual</span>
+      <span style="background:#ffffff;color:#000000;border:1px solid #cbd5e1">● Pagado (Negro)</span>
+    </div>
+  </div>
+</form>
+
+<div class="card overflow-hidden">
+<div class="table-responsive">
+<table class="table table-sm table-hover mb-0 align-middle">
+  <thead class="table-dark"><tr>
+    <th>Código</th><th>Cliente</th><th>DNI</th><th>Agencia</th><th class="text-end">Monto</th>
+    <th class="text-end">Cuota</th><th>Próx. venc.</th><th>Cuotas</th><th class="text-end">Vencido</th>
+    <th class="text-end">Mora</th><th class="text-end">Saldo total</th><th>Atraso</th><th>Estado</th><th></th>
+  </tr></thead>
+  <tbody>
+  {% for ec in pagina %}{% with p=ec.prestamo %}
+    <tr class="{{ ec.color|clase_color }}">
+      <td><a class="fw-bold text-decoration-none" href="{% url 'prestamo_detalle' p.pk %}">{{ p.codigo }}</a></td>
+      <td>{{ p.cliente.nombre_completo }}</td>
+      <td>{{ p.cliente.dni }}</td>
+      <td>{{ p.agencia }}</td>
+      <td class="text-end">{{ p.monto|soles }}</td>
+      <td class="text-end">{{ p.cuota_fija|soles }}</td>
+      <td>{% if ec.proxima %}{{ ec.proxima.cuota.fecha_vencimiento|date:"d/m/Y" }}{% else %}-{% endif %}</td>
+      <td>{% if ec.cuotas %}{{ ec.cuotas_pagadas }}/{{ ec.cuotas|length }}{% else %}-{% endif %}</td>
+      <td class="text-end">{{ ec.deuda_vencida|soles }}</td>
+      <td class="text-end">{{ ec.mora_pendiente|soles }}</td>
+      <td class="text-end">{{ ec.total_adeudado|soles }}</td>
+      <td>{% if ec.dias_atraso %}{{ ec.dias_atraso }} d{% endif %}</td>
+      <td>{{ ec.estado_texto }}</td>
+      <td class="text-nowrap text-end no-print">
+        <a class="btn btn-sm btn-outline-primary py-0 px-2" href="{% url 'prestamo_detalle' p.pk %}">Detalle</a>
+        {% if p.estado == 'ACTIVO' or p.estado == 'JUDICIAL' %}
+          <a class="btn btn-sm btn-primary py-0 px-2" href="{% url 'pago_nuevo' p.pk %}"><i class="bi bi-cash"></i> Cobrar</a>{% endif %}
+      </td>
+    </tr>
+  {% endwith %}{% empty %}
+    <tr><td colspan="14" class="text-center text-muted py-5">
+      <i class="bi bi-inbox fs-3 d-block mb-1"></i>No hay préstamos para mostrar con los filtros actuales.
+    </td></tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+</div>
+{% if pagina.has_other_pages %}
+<nav class="mt-2"><ul class="pagination pagination-sm">
+  {% if pagina.has_previous %}<li class="page-item"><a class="page-link" href="?{{ params }}&page={{ pagina.previous_page_number }}">«</a></li>{% endif %}
+  <li class="page-item disabled"><span class="page-link">Página {{ pagina.number }} de {{ pagina.paginator.num_pages }} ({{ resumen.total }})</span></li>
+  {% if pagina.has_next %}<li class="page-item"><a class="page-link" href="?{{ params }}&page={{ pagina.next_page_number }}">»</a></li>{% endif %}
+</ul></nav>
+{% endif %}
+{% endblock %}

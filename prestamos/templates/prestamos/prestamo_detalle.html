@@ -1,0 +1,110 @@
+{% extends 'prestamos/base.html' %}
+{% load formato %}
+{% block titulo %}{{ p.codigo }}{% endblock %}
+{% block contenido %}
+<div class="d-flex flex-wrap justify-content-between align-items-start mb-3 gap-2">
+  <div>
+    <h4 class="mb-0 fw-bold">Préstamo {{ p.codigo }}
+      <span class="badge {% if ec.color == 'rojo' %}bg-danger{% elif p.estado == 'JUDICIAL' %}bg-dark{% elif p.estado == 'PAGADO' %}bg-secondary{% elif p.estado == 'PENDIENTE' %}bg-warning text-dark{% else %}bg-success{% endif %}">
+        {% if ec %}{{ ec.estado_texto }}{% else %}{{ p.get_estado_display }}{% endif %}</span></h4>
+    <div class="text-muted small mt-1">
+      <i class="bi bi-person-vcard me-1"></i><a href="{% url 'cliente_detalle' p.cliente.pk %}" class="fw-semibold text-decoration-none">{{ p.cliente.nombre_completo }}</a>
+      · {{ p.cliente.tipo_documento }} {{ p.cliente.documento }} · <i class="bi bi-geo-alt me-1"></i>Agencia {{ p.agencia }}
+    </div>
+  </div>
+  <div class="d-flex flex-wrap gap-2 no-print">
+    {% if puede_pagar %}<a class="btn btn-primary fw-semibold" href="{% url 'pago_nuevo' p.pk %}"><i class="bi bi-cash-coin me-1"></i>Registrar pago</a>{% endif %}
+    <a class="btn btn-outline-dark" target="_blank" href="{% url 'contrato_pdf' p.pk %}"><i class="bi bi-file-earmark-pdf me-1"></i>Contrato PDF</a>
+    {% if ec %}<a class="btn btn-outline-secondary" target="_blank" href="{% url 'cronograma_pdf' p.pk %}"><i class="bi bi-table me-1"></i>Cronograma PDF</a>{% endif %}
+    {% if whatsapp %}<a class="btn btn-success" target="_blank" href="{{ whatsapp }}"><i class="bi bi-whatsapp me-1"></i>Recordar cuota</a>{% endif %}
+    {% if p.ejemplar_firmado %}<a class="btn btn-outline-primary" href="{% url 'contrato_pdf' p.pk %}?original=1">Descargar ejemplar firmado</a>{% endif %}
+    {% if puede_firmar %}
+      <form method="post" enctype="multipart/form-data" action="{% url 'prestamo_firmar' p.pk %}"
+            data-confirm-title="Firmar Contrato y Desembolsar"
+            data-confirm="¿Confirma estampar su firma registrada de gerente en el contrato <b>{{ p.codigo }}</b>, desembolsar <b>{{ p.monto|soles }}</b> y generar el cronograma oficial de <b>{{ p.plazo_meses }} cuotas</b>?">{% csrf_token %}
+        {% if p.requiere_ejemplar %}<label class="d-block small">Ejemplar completo firmado por ambas partes (PDF)<input type="file" class="form-control" name="ejemplar" accept="application/pdf" required></label>{% endif %}
+        <button class="btn btn-warning fw-semibold"><i class="bi bi-pen-fill me-1"></i>Firmar contrato y desembolsar</button></form>
+    {% endif %}
+    {% if puede_rechazar %}<a class="btn btn-outline-danger" href="{% url 'prestamo_rechazar' p.pk %}"><i class="bi bi-x-circle me-1"></i>Rechazar</a>{% endif %}
+    {% if puede_judicial %}<a class="btn btn-dark" href="{% url 'prestamo_judicial' p.pk %}"><i class="bi bi-hammer me-1"></i>Enviar a judicial</a>{% endif %}
+  </div>
+</div>
+
+<div class="row g-3 mb-3">
+  <div class="col-md-6 col-xl-4"><div class="card p-3 h-100">
+    <h6 class="fw-bold text-primary"><i class="bi bi-file-text me-1"></i>Condiciones Pactadas</h6>
+    <dl class="row small mb-0">
+      <dt class="col-6">Capital prestado</dt><dd class="col-6 fw-semibold">{{ p.monto|soles }}</dd>
+      <dt class="col-6">Tasa Efectiva Anual</dt><dd class="col-6">{{ p.tea }}% (Francés)</dd>
+      <dt class="col-6">Plazo</dt><dd class="col-6">{{ p.plazo_meses }} cuotas / {{ p.dias_entre_cuotas }} días</dd>
+      <dt class="col-6">Cuota fija</dt><dd class="col-6 fw-semibold">{{ p.cuota_fija|soles }}</dd>
+      <dt class="col-6">Fecha desembolso</dt><dd class="col-6">{{ p.fecha_prestamo|date:"d/m/Y"|default:"(al firmar)" }}</dd>
+      <dt class="col-6">Penalidad mora</dt><dd class="col-6">{{ p.mora_diaria }}% diario</dd>
+      <dt class="col-6">Registrado por</dt><dd class="col-6">{{ p.registrado_por }}</dd>
+      <dt class="col-6">Firmado por</dt><dd class="col-6">{{ p.gerente_firmante|default:"-" }}</dd>
+      <dt class="col-6">TyC aceptados</dt><dd class="col-6">{{ p.fecha_tyc|date:"d/m/Y H:i" }}</dd>
+    </dl>
+  </div></div>
+  {% if ec %}
+  <div class="col-md-6 col-xl-4"><div class="card p-3 h-100">
+    <h6 class="fw-bold text-primary"><i class="bi bi-Speedometer2 me-1"></i>Estado de Cuenta al {{ ec.fecha|date:"d/m/Y" }}</h6>
+    <dl class="row small mb-0">
+      <dt class="col-6">Cuotas pagadas</dt><dd class="col-6 fw-semibold">{{ ec.cuotas_pagadas }} de {{ ec.cuotas|length }}</dd>
+      <dt class="col-6">Deuda vencida</dt><dd class="col-6 text-danger fw-semibold">{{ ec.deuda_vencida|soles }}</dd>
+      <dt class="col-6">Mora pendiente</dt><dd class="col-6 text-danger fw-semibold">{{ ec.mora_pendiente|soles }}</dd>
+      <dt class="col-6">Días de atraso</dt><dd class="col-6">{{ ec.dias_atraso }} días</dd>
+      <dt class="col-6">Exigible hoy</dt><dd class="col-6 fw-bold">{{ ec.a_pagar_hoy|soles }}</dd>
+      <dt class="col-6">Total para cancelar</dt><dd class="col-6 fw-bold text-dark">{{ ec.total_adeudado|soles }}</dd>
+    </dl>
+  </div></div>
+  {% endif %}
+  {% if p.estado == 'JUDICIAL' %}
+  <div class="col-md-6 col-xl-4"><div class="card p-3 h-100 border-dark">
+    <h6 class="fw-bold"><i class="bi bi-hammer me-1"></i>Expediente Judicial</h6>
+    <p class="small mb-1">Enviado el {{ p.fecha_judicial|date:"d/m/Y" }} · por {{ p.enviado_judicial_por }}</p>
+    <p class="small mb-0 text-muted">{{ p.motivo_judicial }}</p>
+  </div></div>
+  {% elif p.estado == 'RECHAZADO' %}
+  <div class="col-md-6 col-xl-4"><div class="card p-3 h-100 border-danger"><h6 class="text-danger fw-bold">Solicitud Rechazada</h6><p class="small mb-0">{{ p.motivo_rechazo }}</p></div></div>
+  {% elif p.estado == 'PENDIENTE' %}
+  <div class="col-md-6 col-xl-4"><div class="card p-3 h-100 border-warning bg-warning bg-opacity-10">
+    <h6 class="fw-bold"><i class="bi bi-hourglass-split me-1"></i>Pendiente de Firma Gerencial</h6>
+    <p class="small mb-0">Por regla del negocio, el cronograma de pagos no existe hasta que el gerente de la agencia <b>{{ p.agencia }}</b> firme y desembolse el préstamo.</p>
+  </div></div>
+  {% endif %}
+</div>
+
+{% if ec %}
+<div class="card mb-3 overflow-hidden"><div class="card-header bg-white py-2"><b><i class="bi bi-calendar3-range me-1"></i>Cronograma Oficial de Pagos</b></div>
+<div class="table-responsive"><table class="table table-sm mb-0 align-middle">
+  <thead class="table-dark"><tr><th>N°</th><th>Vencimiento</th><th class="text-end">Saldo capital</th><th class="text-end">Capital</th>
+    <th class="text-end">Interés</th><th class="text-end">Cuota</th><th class="text-end">Pendiente</th><th class="text-end">Mora</th>
+    <th>Atraso</th><th>Estado</th></tr></thead>
+  <tbody>{% for i in ec.cuotas %}
+    <tr class="{{ i.color|clase_color }}">
+      <td class="fw-bold">{{ i.cuota.numero }}</td><td>{{ i.cuota.fecha_vencimiento|date:"d/m/Y" }}</td>
+      <td class="text-end">{{ i.cuota.saldo_inicial|soles }}</td><td class="text-end">{{ i.cuota.capital|soles }}</td>
+      <td class="text-end">{{ i.cuota.interes|soles }}</td><td class="text-end">{{ i.cuota.monto|soles }}</td>
+      <td class="text-end">{{ i.pendiente|soles }}</td><td class="text-end">{{ i.mora_pendiente|soles }}</td>
+      <td>{% if i.dias_atraso %}{{ i.dias_atraso }} d{% endif %}</td>
+      <td>{% if i.estado == 'PAGADA' %}<i class="bi bi-check-circle-fill me-1"></i>Pagada {{ i.cuota.fecha_pago_total|date:"d/m/Y" }}{% elif i.estado == 'VENCIDA' %}Vencida{% elif i.estado == 'HOY' %}Vence hoy{% elif i.estado == 'SEMANA' %}Vence esta semana{% else %}Pendiente{% endif %}</td>
+    </tr>{% endfor %}</tbody>
+</table></div></div>
+{% endif %}
+
+{% if pagos %}
+<div class="card overflow-hidden"><div class="card-header bg-white py-2"><b><i class="bi bi-receipt me-1"></i>Historial de Pagos y Comprobantes</b></div>
+<div class="table-responsive"><table class="table table-sm mb-0">
+  <thead class="table-light"><tr><th>Comprobante</th><th>Fecha</th><th class="text-end">Monto</th><th>Medio</th><th>Operación</th>
+    <th class="text-end">Mora</th><th class="text-end">Interés</th><th class="text-end">Capital</th><th>Agencia</th><th>Atendió</th></tr></thead>
+  <tbody>{% for pg in pagos %}
+    <tr class="{% if pg.anulado %}text-decoration-line-through text-muted{% endif %}">
+      <td><a class="fw-semibold" href="{% url 'comprobante' pg.pk %}">{{ pg.numero_comprobante }}</a>{% if pg.anulado %} <span class="badge bg-danger">Anulado</span>{% endif %}</td>
+      <td>{{ pg.fecha|date:"d/m/Y" }}</td>
+      <td class="text-end fw-semibold">{{ pg.monto|soles }}</td><td>{{ pg.get_medio_display }}</td><td>{{ pg.banco }} {{ pg.numero_operacion }}</td>
+      <td class="text-end">{{ pg.mora_pagada|soles }}</td><td class="text-end">{{ pg.interes_pagado|soles }}</td>
+      <td class="text-end">{{ pg.capital_pagado|soles }}</td><td>{{ pg.agencia }}</td><td>{{ pg.usuario }}</td></tr>
+  {% endfor %}</tbody>
+</table></div></div>
+{% endif %}
+{% endblock %}

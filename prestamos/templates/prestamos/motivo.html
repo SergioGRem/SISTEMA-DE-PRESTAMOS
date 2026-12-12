@@ -1,0 +1,17 @@
+{% extends 'prestamos/base.html' %}
+{% load formato %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{% block contenido %}
+<div class="row justify-content-center"><div class="col-lg-6"><div class="card p-4">
+  <h5>{{ titulo }}</h5>
+  <p class="text-muted small">{{ p.cliente.nombre_completo }} · {{ p.cliente.tipo_documento }} {{ p.cliente.documento }}</p>
+  {% if ec %}<div class="alert alert-secondary small">Días de atraso: <b>{{ ec.dias_atraso }}</b> · Deuda vencida: {{ ec.deuda_vencida|soles }} ·
+    Mora: {{ ec.mora_pendiente|soles }} · Total: {{ ec.total_adeudado|soles }}</div>{% endif %}
+  <form method="post">{% csrf_token %}
+    {% include 'prestamos/_form.html' %}
+    <button class="btn btn-danger">{{ boton }}</button>
+    <a class="btn btn-link" href="{% url 'prestamo_detalle' p.pk %}">Cancelar</a>
+  </form>
+</div></div></div>
+{% endblock %}
+

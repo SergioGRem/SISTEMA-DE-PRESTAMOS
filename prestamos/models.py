@@ -1,0 +1,447 @@
+from decimal import Decimal
+import sys
+
+from django.conf import settings
+from django.contrib.auth.models import AbstractUser
+from django.core.cache import cache
+from django.core.validators import MinValueValidator, RegexValidator
+from django.db import models
+from django.db.models import Q
+
+dni_validator = RegexValidator(r'^\d{8}$', 'El DNI debe tener exactamente 8 dígitos.')
+celular_validator = RegexValidator(r'^9\d{8}$', 'El celular debe tener 9 dígitos y empezar con 9.')
+nombre_validator = RegexValidator(
+    r"^[A-Za-zÁÉÍÓÚÜÑáéíóúüñ' ]+$", 'Solo se permiten letras y espacios.'
+)
+
+
+class Configuracion(models.Model):
+    """Parámetros generales de la empresa. Siempre existe un único registro (pk=1)."""
+
+    nombre_empresa = models.CharField(max_length=150, default='Préstamos Costa Norte S.A.C.')
+    ruc = models.CharField(max_length=11, default='20601234568')
+    direccion_empresa = models.CharField(max_length=200, default='Trujillo, La Libertad')
+
+    tea = models.DecimalField('TEA (%)', max_digits=6, decimal_places=2, default=Decimal('30.00'))
+    mora_diaria = models.DecimalField('Mora diaria (%)', max_digits=5, decimal_places=2, default=Decimal('1.00'))
+    monto_minimo = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('1000.00'))
+    monto_maximo = models.DecimalField(
+        max_digits=12, decimal_places=2, null=True, blank=True, default=Decimal('50000.00'),
+        help_text='Tope máximo por préstamo en modo normal (vacío = sin máximo).',
+    )
+    monto_minimo_pruebas = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('1.00'))
+    plazo_minimo = models.PositiveIntegerField('Plazo mínimo (meses)', default=1)
+    plazo_maximo = models.PositiveIntegerField('Plazo máximo (meses)', default=60)
+    dias_entre_cuotas = models.PositiveIntegerField(default=30)
+    edad_minima = models.PositiveIntegerField(default=18)
+    edad_maxima = models.PositiveIntegerField(default=75)
+    dias_para_judicial = models.PositiveIntegerField(
+        default=90, help_text='Días de atraso a partir de los cuales el gerente puede enviar a judicial.'
+    )
+    dias_aviso_previo = models.PositiveIntegerField(
+        default=3, help_text='Días antes del vencimiento en que se envía el recordatorio.'
+    )
+
+    yape_numero = models.CharField(max_length=9, blank=True, default='')
+    yape_titular = models.CharField(max_length=150, blank=True, default='')
+    yape_qr = models.ImageField(upload_to='yape/', blank=True, null=True,
+                                help_text='Imagen del QR de Yape de la empresa.')
+    cuentas_bancarias = models.TextField(blank=True, default='', help_text='Una cuenta por línea.')
+
+    terminos_condiciones = models.TextField(default='')
+
+    modo_pruebas = models.BooleanField(default=False)
+    fecha_simulada = models.DateField(null=True, blank=True,
+                                      help_text='Solo en modo pruebas: reemplaza la fecha de hoy.')
+
+    class Meta:
+        verbose_name = 'Configuración'
+        verbose_name_plural = 'Configuración'
+
+    def __str__(self):
+        return self.nombre_empresa
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+        if 'test' not in sys.argv:
+            cache.set('config_singleton_v1', self, 300)
+
+    @classmethod
+    def obtener(cls):
+        if 'test' not in sys.argv:
+            cached = cache.get('config_singleton_v1')
+            if cached is not None:
+                return cached
+        obj, _ = cls.objects.get_or_create(pk=1)
+        if 'test' not in sys.argv:
+            cache.set('config_singleton_v1', obj, 300)
+        return obj
+
+    @property
+    def monto_minimo_vigente(self):
+        return self.monto_minimo_pruebas if self.modo_pruebas else self.monto_minimo
+
+
+class Agencia(models.Model):
+    nombre = models.CharField(max_length=60, unique=True)
+    codigo = models.CharField(max_length=3, unique=True, help_text='Serie de comprobantes, ej. TRU')
+    direccion = models.CharField(max_length=200, blank=True, default='')
+    telefono = models.CharField(max_length=20, blank=True, default='')
+    ultimo_comprobante = models.PositiveIntegerField(default=0, editable=False)
+    ultimo_prestamo = models.PositiveIntegerField(default=0, editable=False)
+
+    class Meta:
+        ordering = ['nombre']
+
+    def __str__(self):
+        return self.nombre
+
+
+class Usuario(AbstractUser):
+    ADMIN = 'ADMIN'
+    GERENTE = 'GERENTE'
+    CAJERO = 'CAJERO'
+    ROLES = [
+        (ADMIN, 'Administrador'),
+        (GERENTE, 'Gerente de agencia'),
+        (CAJERO, 'Cajero / Asesor'),
+    ]
+    rol = models.CharField(max_length=10, choices=ROLES, default=CAJERO)
+    agencia = models.ForeignKey(Agencia, null=True, blank=True, on_delete=models.PROTECT,
+                                related_name='usuarios')
+    firma = models.ImageField(upload_to='firmas/', null=True, blank=True,
+                              help_text='Imagen de la firma (solo gerentes).')
+
+    @property
+    def es_admin(self):
+        return self.rol == self.ADMIN or self.is_superuser
+
+    @property
+    def es_gerente(self):
+        return self.rol == self.GERENTE
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **kwargs)
+        if self.pk and 'test' not in sys.argv:
+            cache.delete(f'auth_user_v1:{self.pk}')
+
+    def __str__(self):
+        return self.get_full_name() or self.username
+
+
+class Cliente(models.Model):
+    dni = models.CharField('Documento', max_length=11, unique=True, validators=[RegexValidator(r'^(?:[0-9]{8}|[0-9]{11})$')])
+    ruc_personal = models.CharField(max_length=11, blank=True, default='')
+    razon_social = models.CharField(max_length=150, blank=True, default='')
+    dni_representante = models.CharField(max_length=8, blank=True, default='', validators=[dni_validator])
+
+    @property
+    def documento(self):
+        return self.ruc_personal or self.dni
+
+    @property
+    def tipo_documento(self):
+        return 'RUC' if len(self.documento) == 11 else 'DNI'
+
+    nombres = models.CharField(max_length=80, validators=[nombre_validator])
+    apellido_paterno = models.CharField(max_length=60, validators=[nombre_validator])
+    apellido_materno = models.CharField(max_length=60, validators=[nombre_validator])
+    fecha_nacimiento = models.DateField()
+    celular = models.CharField(max_length=9, validators=[celular_validator])
+    email = models.EmailField(blank=True, default='')
+    direccion = models.CharField(max_length=200)
+    agencia = models.ForeignKey(Agencia, on_delete=models.PROTECT, related_name='clientes')
+    registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                       related_name='clientes_registrados')
+    fecha_registro = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['apellido_paterno', 'apellido_materno', 'nombres']
+
+    @property
+    def cupo_disponible(self):
+        usado = self.prestamos.filter(estado__in=Prestamo.ESTADOS_ABIERTOS).aggregate(
+            total=models.Sum('monto', default=Decimal('0.00')))['total']
+        return max(Decimal('0.00'), Decimal('10000.00') - usado)
+
+    @property
+    def nombre_completo(self):
+        return self.razon_social or f'{self.apellido_paterno} {self.apellido_materno}, {self.nombres}'
+
+    def __str__(self):
+        return f'{self.nombre_completo} ({self.dni})'
+
+
+class Prestamo(models.Model):
+    PENDIENTE = 'PENDIENTE'
+    ACTIVO = 'ACTIVO'
+    PAGADO = 'PAGADO'
+    JUDICIAL = 'JUDICIAL'
+    RECHAZADO = 'RECHAZADO'
+    ESTADOS = [
+        (PENDIENTE, 'Pendiente de firma'),
+        (ACTIVO, 'Vigente'),
+        (PAGADO, 'Pagado'),
+        (JUDICIAL, 'Judicial'),
+        (RECHAZADO, 'Rechazado'),
+    ]
+    ESTADOS_ABIERTOS = (PENDIENTE, ACTIVO, JUDICIAL)
+
+    codigo = models.CharField(max_length=20, unique=True)
+    cliente = models.ForeignKey(Cliente, on_delete=models.PROTECT, related_name='prestamos')
+    agencia = models.ForeignKey(Agencia, on_delete=models.PROTECT, related_name='prestamos')
+    monto = models.DecimalField(max_digits=12, decimal_places=2,
+                                validators=[MinValueValidator(Decimal('0.01'))])
+    tea = models.DecimalField(max_digits=6, decimal_places=2)
+    mora_diaria = models.DecimalField(max_digits=5, decimal_places=2)
+    plazo_meses = models.PositiveIntegerField()
+    dias_entre_cuotas = models.PositiveIntegerField(default=30)
+    fecha_prestamo = models.DateField(null=True, blank=True,
+                                      help_text='Fecha de desembolso (se fija al firmar).')
+    fecha_solicitada = models.DateField(null=True, blank=True,
+                                        help_text='Solo modo pruebas: fecha de préstamo deseada.')
+    mes_calendario = models.BooleanField(default=False)
+    cuota_fija = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    estado = models.CharField(max_length=10, choices=ESTADOS, default=PENDIENTE)
+
+    tyc_aceptado = models.BooleanField(default=False)
+    fecha_tyc = models.DateTimeField(null=True, blank=True)
+    tyc_texto = models.TextField(
+        blank=True, default='',
+        help_text='Copia inmutable de los Términos y Condiciones aceptados al momento del contrato.',
+    )
+    ejemplar_firmado = models.BinaryField(null=True, editable=False)
+    contrato_archivado = models.BinaryField(null=True, editable=False)
+    requiere_ejemplar = models.BooleanField(default=False)
+    empresa_snapshot = models.CharField(max_length=250, blank=True, default='')
+
+    registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
+                                       related_name='prestamos_registrados')
+    fecha_registro = models.DateTimeField(auto_now_add=True)
+
+    gerente_firmante = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                         on_delete=models.PROTECT, related_name='prestamos_firmados')
+    fecha_firma = models.DateTimeField(null=True, blank=True)
+    firma_snapshot = models.ImageField(
+        upload_to='firmas_contratos/', null=True, blank=True,
+        help_text='Copia congelada de la firma del gerente al momento de firmar.',
+    )
+
+    fecha_judicial = models.DateField(null=True, blank=True)
+    motivo_judicial = models.TextField(blank=True, default='')
+    enviado_judicial_por = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                             on_delete=models.PROTECT, related_name='+')
+    motivo_rechazo = models.TextField(blank=True, default='')
+
+    class Meta:
+        ordering = ['-fecha_registro']
+
+    def __str__(self):
+        return f'{self.codigo} - {self.cliente.nombre_completo}'
+
+
+class Cuota(models.Model):
+    prestamo = models.ForeignKey(Prestamo, on_delete=models.CASCADE, related_name='cuotas')
+    numero = models.PositiveIntegerField()
+    fecha_vencimiento = models.DateField()
+    saldo_inicial = models.DecimalField(max_digits=12, decimal_places=2)
+    capital = models.DecimalField(max_digits=12, decimal_places=2)
+    interes = models.DecimalField(max_digits=12, decimal_places=2)
+    monto = models.DecimalField(max_digits=12, decimal_places=2)
+    # Acumulados pagados (se actualizan al registrar pagos)
+    capital_pagado = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'))
+    interes_pagado = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'))
+    mora_pagada = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'))
+    fecha_pago_total = models.DateField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['prestamo', 'numero']
+        constraints = [
+            models.UniqueConstraint(fields=['prestamo', 'numero'], name='cuota_unica_por_prestamo'),
+        ]
+
+    def __str__(self):
+        return f'{self.prestamo.codigo} cuota {self.numero}'
+
+    @property
+    def pendiente(self):
+        """Capital + interés aún no pagados (sin mora)."""
+        return self.monto - self.capital_pagado - self.interes_pagado
+
+    @property
+    def pagada(self):
+        return self.pendiente <= 0
+
+
+class Pago(models.Model):
+    EFECTIVO = 'EFECTIVO'
+    YAPE = 'YAPE'
+    TRANSFERENCIA = 'TRANSFERENCIA'
+    MEDIOS = [
+        (EFECTIVO, 'Efectivo'),
+        (YAPE, 'Yape'),
+        (TRANSFERENCIA, 'Transferencia'),
+    ]
+
+    numero_comprobante = models.CharField(max_length=20, unique=True)
+    prestamo = models.ForeignKey(Prestamo, on_delete=models.PROTECT, related_name='pagos')
+    agencia = models.ForeignKey(Agencia, on_delete=models.PROTECT, related_name='pagos')
+    usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='pagos')
+    fecha = models.DateField(help_text='Fecha del pago (fecha del sistema).')
+    fecha_hora_registro = models.DateTimeField(auto_now_add=True)
+    monto = models.DecimalField(max_digits=12, decimal_places=2)
+    medio = models.CharField(max_length=15, choices=MEDIOS)
+    monto_recibido = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    vuelto = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    numero_operacion = models.CharField(max_length=30, blank=True, default='')
+    banco = models.CharField(max_length=60, blank=True, default='')
+    captura = models.ImageField(upload_to='capturas/', null=True, blank=True)
+    mora_pagada = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'))
+    interes_pagado = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'))
+    capital_pagado = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'))
+    importe_real_demo = models.DecimalField(max_digits=4, decimal_places=2, null=True, editable=False)
+
+    @property
+    def cobrado(self):
+        return self.importe_real_demo if self.importe_real_demo is not None else self.monto
+
+    congela_mora = models.BooleanField(
+        default=False,
+        help_text='True si el pago amortizó deuda vencida: detiene la mora el resto del mes.',
+    )
+    saldo_despues = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'))
+
+    anulado = models.BooleanField(default=False)
+    fecha_anulacion = models.DateTimeField(null=True, blank=True)
+    anulado_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT,
+        related_name='pagos_anulados',
+    )
+    motivo_anulacion = models.TextField(blank=True, default='')
+
+    class Meta:
+        ordering = ['-fecha', '-fecha_hora_registro']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['medio', 'banco', 'numero_operacion'],
+                condition=Q(anulado=False) & ~Q(numero_operacion=''),
+                name='operacion_unica',
+            ),
+        ]
+
+    def __str__(self):
+        return self.numero_comprobante
+
+
+class DocumentoFiscal(models.Model):
+    pago = models.OneToOneField(Pago, on_delete=models.PROTECT)
+    usuario = models.ForeignKey(Usuario, on_delete=models.PROTECT)
+    emisor = models.CharField(max_length=11)
+    numero = models.CharField(max_length=16)
+    tipo = models.CharField(max_length=2)
+    importe = models.DecimalField(max_digits=12,decimal_places=2)
+    xml = models.BinaryField()
+    creado = models.DateTimeField(auto_now_add=True)
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['emisor','numero','tipo'],name='cpe_emisor_serie_correlativo')]
+
+
+class JornadaCaja(models.Model):
+    agencia = models.ForeignKey(Agencia, on_delete=models.PROTECT)
+    fecha = models.DateField()
+    inicial = models.DecimalField(max_digits=12, decimal_places=2)
+    origen = models.CharField(max_length=180)
+    responsable = models.ForeignKey(Usuario,on_delete=models.PROTECT,related_name='+')
+    contado = models.DecimalField(max_digits=12,decimal_places=2,null=True)
+    esperado = models.DecimalField(max_digits=12,decimal_places=2,null=True)
+    rendido = models.DateTimeField(null=True)
+    firma_caja = models.BinaryField(null=True)
+    gerente = models.ForeignKey(Usuario,on_delete=models.PROTECT,null=True,related_name='+')
+    aprobado = models.DateTimeField(null=True)
+    acta = models.BinaryField(null=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['agencia','fecha'],name='apertura_unica_agencia_fecha')]
+
+    @property
+    def diferencia(self):
+        return self.contado-self.esperado
+
+
+class MovimientoCaja(models.Model):
+    jornada = models.ForeignKey(JornadaCaja,on_delete=models.PROTECT,related_name='movimientos')
+    monto = models.DecimalField(max_digits=12,decimal_places=2)
+    motivo = models.CharField(max_length=180)
+    usuario = models.ForeignKey(Usuario,on_delete=models.PROTECT)
+    creado = models.DateTimeField(auto_now_add=True)
+
+
+class AvisoYape(models.Model):
+    evento = models.CharField(max_length=64, unique=True)
+    agencia = models.ForeignKey(Agencia, on_delete=models.PROTECT)
+    pagador = models.CharField(max_length=80)
+    instante = models.DateTimeField()
+    pago = models.OneToOneField(Pago, null=True, blank=True, on_delete=models.PROTECT, related_name='aviso_android')
+
+
+class DetallePago(models.Model):
+    pago = models.ForeignKey(Pago, on_delete=models.CASCADE, related_name='detalles')
+    cuota = models.ForeignKey(Cuota, on_delete=models.PROTECT, related_name='detalles')
+    mora = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'))
+    interes = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'))
+    capital = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0'))
+
+    @property
+    def total(self):
+        return self.mora + self.interes + self.capital
+
+
+class Notificacion(models.Model):
+    PREVIO = 'PREVIO'
+    HOY = 'HOY'
+    VENCIDO = 'VENCIDO'
+    TIPOS = [
+        (PREVIO, 'Próximo vencimiento'),
+        (HOY, 'Vence hoy'),
+        (VENCIDO, 'Cuota vencida'),
+    ]
+    cuota = models.ForeignKey(Cuota, on_delete=models.CASCADE, related_name='notificaciones')
+    tipo = models.CharField(max_length=10, choices=TIPOS)
+    fecha = models.DateField()
+    mensaje = models.TextField()
+    ultimo_error_email = models.CharField(max_length=160, blank=True)
+    enviado_email = models.BooleanField(default=False)
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-fecha', '-creado']
+        constraints = [
+            models.UniqueConstraint(fields=['cuota', 'tipo', 'fecha'], name='notificacion_unica'),
+        ]
+
+
+class Bitacora(models.Model):
+    """Registro inmutable de auditoría de todas las operaciones sensibles del sistema."""
+
+    fecha_hora = models.DateTimeField(auto_now_add=True, db_index=True)
+    usuario = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL,
+        related_name='eventos_bitacora',
+    )
+    agencia = models.ForeignKey(
+        Agencia, null=True, blank=True, on_delete=models.SET_NULL, related_name='eventos_bitacora',
+    )
+    accion = models.CharField(max_length=50, db_index=True)
+    entidad = models.CharField(max_length=40, blank=True, default='')
+    referencia = models.CharField(max_length=60, blank=True, default='')
+    detalle = models.TextField(blank=True, default='')
+    ip = models.CharField(max_length=45, blank=True, default='')
+
+    class Meta:
+        ordering = ['-fecha_hora', '-id']
+        verbose_name = 'Bitácora de auditoría'
+        verbose_name_plural = 'Bitácora de auditoría'
+
+    def __str__(self):
+        return f'{self.fecha_hora:%d/%m/%Y %H:%M} - {self.accion} ({self.referencia})'

@@ -1,0 +1,38 @@
+{% extends 'prestamos/base.html' %}
+{% load formato %}
+{% block titulo %}Avisos de pago{% endblock %}
+{% block contenido %}
+<div class="d-flex justify-content-between align-items-center mb-2">
+  <h4>Avisos de pago <small class="text-muted fs-6">vencidas y próximos 7 días</small></h4>
+  {% if user.es_gerente or user.es_admin %}
+  <form method="post" action="{% url 'avisos_generar' %}">{% csrf_token %}
+    <button class="btn btn-outline-primary">Generar avisos de hoy (sistema + correo)</button></form>
+  {% endif %}
+</div>
+<div class="card mb-4"><div class="table-responsive">
+<table class="table table-sm mb-0 align-middle">
+  <thead class="table-dark"><tr><th>Vencimiento</th><th>Préstamo</th><th>Cliente</th><th>Celular</th><th>Cuota</th>
+    <th class="text-end">Monto + mora</th><th>Estado</th><th></th></tr></thead>
+  <tbody>{% for f in filas %}
+    <tr class="{{ f.info.color|clase_color }}">
+      <td>{{ f.info.cuota.fecha_vencimiento|date:"d/m/Y" }}</td>
+      <td><a href="{% url 'prestamo_detalle' f.p.pk %}">{{ f.p.codigo }}</a></td>
+      <td>{{ f.p.cliente.nombre_completo }}</td><td>{{ f.p.cliente.celular }}</td>
+      <td>{{ f.info.cuota.numero }}</td><td class="text-end">{{ f.info.total_pendiente|soles }}</td>
+      <td>{% if f.info.estado == 'VENCIDA' %}Vencida ({{ f.info.dias_atraso }} d){% elif f.info.estado == 'HOY' %}Vence hoy{% else %}Próxima{% endif %}</td>
+      <td><a class="btn btn-sm btn-success" target="_blank" href="{{ f.whatsapp }}">WhatsApp</a></td>
+    </tr>
+  {% empty %}<tr><td colspan="8" class="text-center text-muted py-3">No hay cuotas por avisar.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+
+<h5>Últimos avisos generados</h5>
+<div class="card"><div class="table-responsive">
+<table class="table table-sm mb-0 small">
+  <thead class="table-light"><tr><th>Fecha</th><th>Tipo</th><th>Préstamo</th><th>Mensaje</th><th>Correo</th></tr></thead>
+  <tbody>{% for n in notificaciones %}
+    <tr><td>{{ n.fecha|date:"d/m/Y" }}</td><td>{{ n.get_tipo_display }}</td><td>{{ n.cuota.prestamo.codigo }}</td>
+      <td>{{ n.mensaje }}</td><td>{% if n.ultimo_error_email %}<span title="{{ n.ultimo_error_email }}">Pendiente de reintento</span>{% elif n.enviado_email %}Enviado{% else %}-{% endif %}</td></tr>
+  {% empty %}<tr><td colspan="5" class="text-muted">Aún no hay avisos.</td></tr>{% endfor %}</tbody>
+</table></div></div>
+{% endblock %}
+

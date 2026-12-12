@@ -1,0 +1,30 @@
+{% extends 'prestamos/base.html' %}
+{% block titulo %}Clientes{% endblock %}
+{% block contenido %}
+<div class="d-flex justify-content-between mb-2">
+  <h4>Clientes</h4>
+  <a class="btn btn-primary" href="{% url 'cliente_nuevo' %}">+ Nuevo cliente</a>
+</div>
+<form class="card card-body mb-3" method="get">
+  <div class="input-group">
+    <input name="q" value="{{ q }}" class="form-control" placeholder="Buscar por DNI o nombre (todas las agencias)">
+    <button class="btn btn-primary">Buscar</button>
+  </div>
+</form>
+<div class="card"><div class="table-responsive">
+<table class="table table-sm table-hover mb-0">
+  <thead class="table-dark"><tr><th>DNI</th><th>Cliente</th><th>Celular</th><th>Agencia</th><th>Registro</th></tr></thead>
+  <tbody>
+  {% for c in pagina %}
+    <tr><td><a href="{% url 'cliente_detalle' c.pk %}">{{ c.dni }}</a></td><td>{{ c.nombre_completo }}</td>
+        <td>{{ c.celular }}</td><td>{{ c.agencia }}</td><td>{{ c.fecha_registro|date:"d/m/Y" }}</td></tr>
+  {% empty %}<tr><td colspan="5" class="text-center text-muted py-3">Sin resultados.</td></tr>{% endfor %}
+  </tbody>
+</table></div></div>
+{% if pagina.has_other_pages %}<div class="mt-2 small">
+  {% if pagina.has_previous %}<a href="?q={{ q }}&page={{ pagina.previous_page_number }}">« anterior</a>{% endif %}
+  Página {{ pagina.number }} de {{ pagina.paginator.num_pages }}
+  {% if pagina.has_next %}<a href="?q={{ q }}&page={{ pagina.next_page_number }}">siguiente »</a>{% endif %}
+</div>{% endif %}
+{% endblock %}
+

@@ -1,0 +1,22 @@
+{% extends 'prestamos/base.html' %}{% load formato %}{% block contenido %}
+<h3>Caja de {{ ag }} · {{ fecha|date:'d/m/Y' }}</h3>
+<div class="card p-3 mb-3">
+  <h5>{% if resumen.demo %}Cobranza académica{% else %}Cobranza del día{% endif %} · {{ resumen.total|soles }}</h5>
+  <div>Efectivo {{ resumen.efectivo|soles }} · Yape {{ resumen.yape|soles }} · Transferencias {{ resumen.transferencia|soles }}</div>
+  {% if resumen.demo %}<small class="text-muted">Yape real registrado por separado {{ resumen.yape_real|soles }}.
+    {% if resumen.yape_real_anulado %}Incluye {{ resumen.yape_real_anulado|soles }} de aplicaciones anuladas.{% endif %}
+  </small>{% endif %}
+</div>
+{% if j %}<p>Fondo inicial <b>{{ j.inicial|soles }}</b> · Origen {{ j.origen }} · Responsable {{ j.responsable }}</p><p>Efectivo esperado <strong>{{ esperado|soles }}</strong></p>
+{% for mov in j.movimientos.all %}<div>{{ mov.motivo }} · {{ mov.monto|soles }} · {{ mov.usuario }}</div>{% endfor %}{% endif %}
+{% if j.contado != None %}<p>Conteo {{ j.contado|soles }} · Diferencia {{ j.diferencia|soles }}</p>
+{% if j.aprobado %}<a class="btn btn-primary" href="{% url 'acta_pdf' j.pk %}">Imprimir acta firmada</a>
+{% elif user.es_gerente or user.es_admin %}<form method="post">{% csrf_token %}<button name="accion" value="aprobar" class="btn btn-primary">Firmar como supervisor y cerrar</button></form>{% endif %}
+{% else %}<form method="post" class="card p-3 mt-3">{% csrf_token %}
+<label>Importe en soles <input class="form-control" type="number" name="monto" step=".01" min="0" required></label>
+<label>Origen del fondo o motivo del movimiento <input class="form-control" name="motivo" maxlength="180"></label>
+<div class="mt-3">{% if not j %}<button name="accion" value="abrir" class="btn btn-primary">Abrir caja</button>
+{% else %}<button name="accion" value="entrada" class="btn btn-outline-primary">Registrar entrada</button>
+<button name="accion" value="salida" class="btn btn-outline-primary">Registrar retiro</button>
+{% if j.responsable_id == user.pk %}<button name="accion" value="rendir" class="btn btn-primary">Firmar conteo de efectivo</button>{% endif %}{% endif %}</div></form>{% endif %}
+{% endblock %}

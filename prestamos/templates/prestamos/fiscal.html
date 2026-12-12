@@ -1,0 +1,11 @@
+{% extends 'prestamos/base.html' %}{% load formato %}{% block contenido %}
+<h3>Documento tributario · {{ pago.numero_comprobante }}</h3>
+<p>Capital {{ pago.capital_pagado|soles }} · Interés {{ pago.interes_pagado|soles }} · Mora {{ pago.mora_pagada|soles }}</p>
+{% if fiscal %}<p>{{ fiscal.numero }} · {{ fiscal.importe|soles }} · Cotejado por {{ fiscal.usuario }}</p><a href="?xml=1">Descargar XML original</a>
+{% elif demo %}<p>Cartera académica. El recibo identifica los importes de la demostración.</p>
+{% else %}<p>Emita el comprobante que corresponda al concepto tributario de la operación en SUNAT SOL. Luego compruebe su validez y adjunte el XML emitido.</p>
+<p><a href="https://www.sunat.gob.pe/sol.html" target="_blank" rel="noopener">Acceder a SUNAT SOL</a> · <a href="https://e-consulta.sunat.gob.pe/ol-ti-itconsvalicpe/ConsValiCpe.htm" target="_blank" rel="noopener">Consultar validez</a></p>
+<form method="post" enctype="multipart/form-data" class="card p-3">{% csrf_token %}
+<label>XML UBL de boleta o factura <input class="form-control" name="xml" type="file" accept=".xml" required></label>
+<label><input type="checkbox" name="cotejado" value="si" required> Verifiqué la validez en SUNAT y el concepto e importe con contabilidad.</label>
+<button class="btn btn-primary mt-2">Archivar comprobante</button></form>{% endif %}{% endblock %}

@@ -1,0 +1,92 @@
+{% extends 'prestamos/base.html' %}
+{% block titulo %}Configuración de Empresa, SUNAT y Yape{% endblock %}
+{% block contenido %}
+<div class="row justify-content-center"><div class="col-lg-8"><div class="card p-4">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h4 class="mb-0"><i class="bi bi-building-gear text-primary me-2"></i>Configuración de Empresa, SUNAT y Yape</h4>
+    <a class="btn btn-sm btn-outline-secondary" href="{% url 'admin:index' %}">Panel Django</a>
+  </div>
+  <p class="small text-muted mb-3">
+    Valide el RUC en línea contra SUNAT, configure los parámetros crediticios, cuentas bancarias, QR oficial de Yape y Términos y Condiciones del contrato.
+  </p>
+
+  {% if config.yape_qr %}
+    <div class="mb-3 p-3 border rounded-3 bg-light d-flex align-items-center gap-3">
+      <img src="{{ config.yape_qr.url }}" alt="QR Yape actual" style="max-height:90px" class="border rounded bg-white p-1">
+      <div class="small">
+        <span class="badge" style="background:#742384">Yape Oficial Configurado</span>
+        <div class="fw-semibold mt-1">{{ config.yape_titular }} · {{ config.yape_numero }}</div>
+        <div class="text-muted">Almacenado en Supabase Storage</div>
+      </div>
+    </div>
+  {% endif %}
+
+  <form method="post" enctype="multipart/form-data" novalidate>{% csrf_token %}
+    {% include 'prestamos/_errores_form.html' %}
+    <div class="p-3 rounded-3 bg-light border mb-3">
+      <div class="row g-2 align-items-end">
+        <div class="col-md-8">
+          <label class="form-label fw-semibold" for="{{ form.ruc.id_for_label }}">RUC de la Empresa (11 dígitos) <span class="text-danger">*</span></label>
+          {{ form.ruc }}
+        </div>
+        <div class="col-md-4">
+          <button type="button" class="btn btn-primary w-100" id="btn-sunat">
+            <span id="spn-sunat" class="spinner-border spinner-border-sm me-1 d-none"></span>
+            <i class="bi bi-search me-1" id="ico-sunat"></i>Consultar SUNAT
+          </button>
+        </div>
+      </div>
+      {% for e in form.ruc.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+      <div id="msg-sunat" class="mt-2"></div>
+    </div>
+
+    {% for f in form.visible_fields %}{% if f.name != 'ruc' %}
+      <div class="mb-3">
+        <label class="form-label fw-semibold" for="{{ f.id_for_label }}">
+          {{ f.label }}
+          {% if f.field.required %}
+            <span class="text-danger">*</span>
+          {% else %}
+            <span class="text-muted fw-normal small">(opcional)</span>
+          {% endif %}
+        </label>
+        {{ f }}
+        {% if f.help_text %}<div class="form-text">{{ f.help_text }}</div>{% endif %}
+        {% for e in f.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
+      </div>
+    {% endif %}{% endfor %}
+
+    <button class="btn btn-primary px-4 fw-semibold"><i class="bi bi-check2-circle me-1"></i>Guardar configuración</button>
+  </form>
+</div></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const btnSunat = document.getElementById('btn-sunat');
+  const rucInp = document.getElementById('id_ruc');
+  const msgSunat = document.getElementById('msg-sunat');
+  const spnSunat = document.getElementById('spn-sunat');
+  const icoSunat = document.getElementById('ico-sunat');
+
+  btnSunat.addEventListener('click', async () => {
+    const ruc = (rucInp.value || '').trim();
+    spnSunat.classList.remove('d-none'); icoSunat.classList.add('d-none'); btnSunat.disabled = true;
+    try {
+      const r = await fetch(`{% url 'api_sunat_ruc' %}?ruc=${encodeURIComponent(ruc)}`);
+      const d = await r.json();
+      if (d.ok) {
+        document.getElementById('id_nombre_empresa').value = d.razon_social;
+        if (d.direccion) document.getElementById('id_direccion_empresa').value = d.direccion;
+        const badgeCls = (d.estado === 'ACTIVO' && d.condicion === 'HABIDO') ? 'alert-success' : 'alert-warning';
+        msgSunat.innerHTML = `<div class="alert ${badgeCls} py-2 px-3 small mb-0"><i class="bi bi-patch-check-fill me-1"></i><b>SUNAT:</b> ${d.razon_social} · Estado: <b>${d.estado || '-'}</b> · Condición: <b>${d.condicion || '-'}</b></div>`;
+      } else {
+        msgSunat.innerHTML = `<div class="alert alert-danger py-2 px-3 small mb-0"><i class="bi bi-exclamation-triangle-fill me-1"></i>${d.mensaje}</div>`;
+      }
+    } catch (_) {
+      msgSunat.innerHTML = `<div class="alert alert-secondary py-1 px-2 small mb-0">No se pudo conectar con SUNAT.</div>`;
+    } finally {
+      spnSunat.classList.add('d-none'); icoSunat.classList.remove('d-none'); btnSunat.disabled = false;
+    }
+  });
+</script>
+{% endblock %}

@@ -1,0 +1,16 @@
+{% extends 'prestamos/base.html' %}
+{% block titulo %}Cambiar contraseña{% endblock %}
+{% block contenido %}
+<div class="row justify-content-center"><div class="col-md-5"><div class="card p-4">
+  <h5>Cambiar contraseña</h5>
+  <form method="post">{% csrf_token %}
+    {% for f in form %}
+      <div class="mb-3"><label class="form-label">{{ f.label }}</label>
+        <input type="password" name="{{ f.html_name }}" class="form-control {% if f.errors %}is-invalid{% endif %}" required>
+        {% for e in f.errors %}<div class="invalid-feedback">{{ e }}</div>{% endfor %}</div>
+    {% endfor %}
+    <button class="btn btn-primary">Guardar</button>
+  </form>
+</div></div></div>
+{% endblock %}
+

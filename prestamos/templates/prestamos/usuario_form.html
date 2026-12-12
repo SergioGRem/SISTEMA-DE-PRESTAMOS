@@ -1,0 +1,35 @@
+{% extends 'prestamos/base.html' %}
+{% block titulo %}{{ titulo }}{% endblock %}
+{% block contenido %}
+<div class="row justify-content-center"><div class="col-lg-6"><div class="card p-4">
+  <h4 class="mb-1"><i class="bi bi-person-badge text-primary me-2"></i>{{ titulo }}</h4>
+  <div class="small text-muted mb-3">Los campos con <span class="text-danger fw-bold">*</span> son obligatorios.</div>
+  <form method="post" novalidate>{% csrf_token %}
+    {% include 'prestamos/_form.html' %}
+    <div class="d-flex gap-2">
+      <button class="btn btn-primary px-4 fw-semibold"><i class="bi bi-check2-circle me-1"></i>Guardar usuario</button>
+      <a class="btn btn-outline-secondary" href="{% url 'usuarios_lista' %}">Cancelar</a>
+    </div>
+  </form>
+</div></div></div>
+{% endblock %}
+{% block scripts %}
+<script>
+  const selRol = document.getElementById('id_rol');
+  const grpAgencia = document.getElementById('grupo-agencia');
+  function ajustarAgenciaPorRol() {
+    if (!selRol || !grpAgencia) return;
+    const lbl = grpAgencia.querySelector('label');
+    if (!lbl) return;
+    if (selRol.value === 'ADMIN') {
+      lbl.innerHTML = 'Agencia <span class="text-muted fw-normal small">(opcional para Administrador)</span>';
+    } else {
+      lbl.innerHTML = 'Agencia <span class="text-danger">*</span>';
+    }
+  }
+  if (selRol) {
+    selRol.addEventListener('change', ajustarAgenciaPorRol);
+    ajustarAgenciaPorRol();
+  }
+</script>
+{% endblock %}

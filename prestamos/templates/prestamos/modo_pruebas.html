@@ -1,0 +1,21 @@
+{% extends 'prestamos/base.html' %}
+{% block titulo %}Modo pruebas{% endblock %}
+{% block contenido %}
+<div class="row justify-content-center"><div class="col-lg-6"><div class="card p-4">
+  <h4>Modo pruebas</h4>
+  <p class="small text-muted">Para las pruebas en clase. Con el modo activo:</p>
+  <ul class="small">
+    <li>Monto mínimo de préstamo S/ {{ config.monto_minimo_pruebas }} (normal: S/ {{ config.monto_minimo }}).</li>
+    <li>Se puede registrar préstamos con <b>fecha pasada</b> (incluso de hace años) para generar morosos y judiciales.</li>
+    <li>Sin límite de edad del cliente ni monto máximo, y se puede enviar a judicial sin esperar {{ config.dias_para_judicial }} días.</li>
+    <li><b>Fecha simulada</b>: el sistema usa esa fecha como "hoy" para colores, mora, pagos y avisos.</li>
+  </ul>
+  <p class="small text-muted">Las validaciones de formato (DNI de 8 dígitos, celular, DNI único, etc.) siempre se aplican.</p>
+  <form method="post">{% csrf_token %}
+    {% include 'prestamos/_form.html' %}
+    <button class="btn btn-warning">Guardar</button>
+  </form>
+  <div class="alert alert-danger small mt-3 mb-0">No usar en producción con datos reales: desactívelo antes de operar.</div>
+</div></div></div>
+{% endblock %}
+
