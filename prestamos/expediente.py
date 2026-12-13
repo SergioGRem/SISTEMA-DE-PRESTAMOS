@@ -11,7 +11,7 @@ from reportlab.lib.styles import ParagraphStyle
 from reportlab.platypus import Image, KeepTogether, PageBreak, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
 
 from .models import Configuracion
-from .servicios import estado_cuenta, hoy
+from .servicios import empresa_documental, estado_cuenta
 
 AZUL = HexColor('#122E48')
 VERDE = HexColor('#00695F')
@@ -22,8 +22,8 @@ LINEA = HexColor('#D3DFE6')
 NIEVE = HexColor('#F2F6F9')
 ANCHO = 504
 MARGEN = (A4[0] - ANCHO) / 2
-TITULOS = {'contrato': 'Contrato de mutuo dinerario', 'resumen': 'Hoja resumen del crédito',
-           'cronograma': 'Cronograma de pagos'}
+TITULOS = {'contrato': 'Contrato de mutuo dinerario', 'resumen': 'Anexo 1 · Hoja resumen del crédito',
+           'cronograma': 'Anexo 2 · Cronograma de pagos'}
 
 
 def par(texto, tam=10, color=TINTA, fuente='Helvetica', alineacion=0, interlinea=None):
@@ -118,9 +118,11 @@ class Expediente:
         from .documentos import condiciones
         self.p, self.tipo = p, tipo
         self.config = Configuracion.obtener()
-        self.empresa, self.ruc, self.direccion = (p.empresa_snapshot.split(' | ', 2)
-            if p.empresa_snapshot.count(' | ') >= 2 else
+        identidad = empresa_documental(p)
+        self.empresa, self.ruc, self.direccion = (identidad.split(' | ', 2)
+            if identidad.count(' | ') >= 2 else
             (self.config.nombre_empresa, self.config.ruc, self.config.direccion_empresa))
+        self.ruc = self.ruc.removeprefix('RUC ').strip()
         self.base, self.plan, self.tcea = condiciones(p)
         self.total = sum(f['monto'] for f in self.plan)
         self.frecuencia = 'Mensual por mes calendario' if p.mes_calendario else f'Cada {p.dias_entre_cuotas} días'
@@ -157,7 +159,7 @@ class Expediente:
         canvas.setLineWidth(.7)
         canvas.line(0, 51, ANCHO, 51)
         linea(self.titulo, 0, 35, 250, 8.5, 'Helvetica-Bold')
-        linea('Simulación académica  /  Empresa ficticia  /  Sin valor comercial' if self.demo else self.direccion,
+        linea('Simulación académica  /  Sin valor comercial' if self.demo else self.direccion,
               0, 22, 390, 8, color=GRIS)
         linea(f'Página {doc.page:02}', ANCHO, 30, 95, 9, 'Helvetica-Bold', VERDE, True)
         canvas.restoreState()
@@ -282,7 +284,7 @@ class Expediente:
             datos = [(i['numero'], i['fecha_vencimiento'], i['capital'], i['interes']) for i in self.plan]
         saldo = capital = sum(f[2] for f in datos)
         interes = sum(f[3] for f in datos)
-        el = self.cabecera('Cronograma de pagos' if not ajustado else 'Cronograma después del prepago',
+        el = self.cabecera(self.titulo if not ajustado else 'Anexo 2 · Cronograma después del prepago',
                             f'{self.frecuencia}   /   Fecha base {fecha(self.base)}   /   Importes en soles')
         el += [ficha(*self.titular(), ('Condiciones', f'{p.plazo_meses} cuotas    ·    TEA {p.tea}%    ·    TCEA inicial estimada {self.tcea}%')),
                Spacer(1, 12), indicadores(('Capital pendiente' if ajustado else 'Capital', soles(capital)),
@@ -317,6 +319,9 @@ class Expediente:
         return el
 
     def generar(self):
+        if self.tipo == 'contrato' and self.ruc == '10190981245':
+            from .mutuo import contrato_castillo
+            return contrato_castillo(self.p)
         buf = io.BytesIO()
         doc = SimpleDocTemplate(buf, pagesize=A4, leftMargin=MARGEN-6, rightMargin=MARGEN-6,
                                 topMargin=81, bottomMargin=56, author=self.empresa,

@@ -140,7 +140,7 @@
       <div data-medio="TRANSFERENCIA" class="panel-medio">
         <div class="p-3 rounded-3 bg-light border mb-3">
           <div class="small mb-2" style="white-space:pre-line"><b><i class="bi bi-bank me-1"></i>Cuentas bancarias autorizadas:</b>
-{{ config.cuentas_bancarias|default:"(no configuradas)" }}</div>
+{% if demo_academica %}Simulación académica. No envíes dinero a cuentas de prueba.{% else %}{{ config.cuentas_bancarias|default:"(no configuradas)" }}{% endif %}</div>
           <div>
             <label class="form-label fw-semibold">{{ form.banco.label }} <span class="text-danger">*</span></label>
             {{ form.banco }}

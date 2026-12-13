@@ -36,7 +36,7 @@ class Command(BaseCommand):
             openssl = shutil.which('openssl') or str(Path(os.environ.get('ProgramFiles', 'C:/Program Files'))/'Git/usr/bin/openssl.exe')
             conf = carpeta/'openssl.cnf'
             conf.write_text('[req]\ndistinguished_name=dn\n[dn]\n[servidor]\nbasicConstraints=critical,CA:TRUE\nsubjectAltName=IP:'+str(ip)+'\nextendedKeyUsage=serverAuth\n',encoding='ascii')
-            subprocess.run([openssl,'req','-x509','-newkey','rsa:2048','-nodes','-days','365','-subj','/CN=Costa Norte local',
+            subprocess.run([openssl,'req','-x509','-newkey','rsa:2048','-nodes','-days','365','-subj','/CN=Prestamos Castillo local',
                             '-config',str(conf),'-extensions','servidor', '-out',str(cert),'-keyout',str(key)],check=True,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
             (carpeta/'puente.ip').write_text(str(ip))
         url = f'https://{ip}:{op["puerto"]}'

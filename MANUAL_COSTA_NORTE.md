@@ -1,4 +1,4 @@
-# Costa Norte · Guion de exposición y operación local
+# Préstamos Castillo · Guion de exposición y operación local
 
 Actualización del 12 de diciembre de 2026. Usa datos ficticios. Entra en [la demo](http://127.0.0.1:8090/) y comprueba la fecha del sistema. Si ya está abierta, evita lanzar otra instancia. Para iniciar desde cero en otra sesión consulta [la guía de Windows y Android](GUIA_DEMO.md). Evita cambiar la fecha simulada con una jornada abierta.
 
@@ -75,4 +75,13 @@ Las fases locales cubren la cartera, remesas, caja, evaluación, prepagos, exped
 
 - **Android**. Falta instalar y vincular el APK en el teléfono del titular, cargar su QR y datos, verificar notificaciones reales y escanear el recibo en otro equipo.
 - **Correo y fiscalidad**. La demo deja el correo en memoria. Falta validar SMTP real. El XML de ensayo es interno. El flujo de archivo de comprobantes previamente emitidos requiere cotejo externo. El recibo de cobranza no acredita emisión ante SUNAT.
-- **Revisión legal**. Consulta la [matriz de fuentes y riesgos](AUDITORIA_COSTA_NORTE.md#4-marco-peruano-y-límites-del-prototipo). El contrato aportado es una referencia de otra empresa. Se necesita revisar entidad, tasas, cláusulas, privacidad, registro aplicable, obligaciones de prevención, atención al consumidor y régimen tributario antes de cualquier uso real. El registro interno de reclamos no acredita el cumplimiento de un Libro de Reclamaciones.
+- **Revisión legal**. Consulta la [matriz de fuentes y riesgos](AUDITORIA_COSTA_NORTE.md#4-marco-peruano-y-límites-del-prototipo). El contrato conserva las cláusulas del modelo de Préstamos Castillo, incluidas sus referencias internas. La copia de revisión deja vacía la firma preimpresa. Se necesita revisar entidad, tasas, cláusulas, privacidad, registro aplicable, obligaciones de prevención, atención al consumidor y régimen tributario antes de cualquier uso real. El registro interno de reclamos no acredita el cumplimiento de un Libro de Reclamaciones.
+
+
+## Modelo de Préstamos Castillo
+
+El contrato conserva las tres páginas y las trece cláusulas originales. El número aparece al registrar la solicitud. Solo el ejemplar completo cargado por el responsable acredita que se adjuntó un documento suscrito. La aplicación no valida la autenticidad de firmas.
+
+Los anexos son la hoja resumen (1), el cronograma (2), la constancia de desembolso (3), la información sobre datos personales (4) y la declaración de origen de fondos (5). El tercero se habilita después de la entrega. La mora del ejercicio y el pago de S/ 1 por Yape son condiciones académicas separadas. Antes de cualquier uso real se deben conciliar las diferencias con el documento, incluida la referencia a una cláusula décimo sexta ausente.
+
+Si aparece **Revisión por cambio de prestamista**, revisa los documentos con el cliente antes de registrar una nueva aceptación. La solicitud conserva su número y cupo. La fecha y empresa anteriores quedan en la bitácora. Los documentos firmados previos conservan la identidad de origen.

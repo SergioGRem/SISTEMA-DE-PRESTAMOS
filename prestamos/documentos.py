@@ -16,10 +16,11 @@ from .pdf import _construir, _encabezado, _fecha, _soles, NORMAL, SUB
 DOCUMENTOS = {
     'solicitud': 'Solicitud de préstamo',
     'evaluacion': 'Evaluación económica declarada',
-    'resumen': 'Hoja resumen del crédito',
-    'origen': 'Declaración de origen de fondos',
-    'privacidad': 'Información sobre datos personales',
-    'desembolso': 'Constancia de entrega',
+    'resumen': 'Anexo 1 · Hoja resumen del crédito',
+    'cronograma': 'Anexo 2 · Cronograma de pagos',
+    'desembolso': 'Anexo 3 · Constancia de desembolso',
+    'privacidad': 'Anexo 4 · Información sobre datos personales',
+    'origen': 'Anexo 5 · Declaración de origen de fondos',
     'liquidacion': 'Liquidación a la fecha',
     'cancelacion': 'Constancia de no adeudo del préstamo',
 }
@@ -43,20 +44,31 @@ def vista_previa(form, tipo):
         mes_calendario=config.dias_entre_cuotas == 30, tyc_texto=config.condiciones_vigentes,
         fecha_solicitada=datos.get('fecha_prestamo') or servicios.hoy(config),
     )
+    if tipo in ('privacidad', 'origen'):
+        return crear(p, tipo)
     return Expediente(p, tipo).generar()
 
 
 def crear(p, tipo):
-    if tipo == 'resumen':
+    if tipo in ('resumen', 'cronograma'):
         from .expediente import Expediente
         return Expediente(p, tipo).generar()
     c = p.cliente
-    el = _encabezado(Configuracion.obtener(), DOCUMENTOS[tipo])
+    config = Configuracion.obtener()
+    identidad = servicios.empresa_documental(p)
+    if identidad.count(' | ') >= 2:
+        from copy import copy
+        config = copy(config)
+        config.nombre_empresa, config.ruc, config.direccion_empresa = identidad.split(' | ', 2)
+        config.ruc = config.ruc.removeprefix('RUC ').strip()
+    el = _encabezado(config, DOCUMENTOS[tipo])
     def texto(valor):
         el.append(Paragraph(escape(str(valor)), NORMAL))
         el.append(Spacer(1, 2 * mm))
 
     texto(f'{p.codigo} · {p.agencia} · Emitido al {_fecha(servicios.hoy())}')
+    if tipo in ('privacidad', 'origen', 'desembolso'):
+        texto('Documento complementario del ejercicio académico. No modifica las cláusulas del contrato de mutuo.')
     texto(f'{c.nombre_completo} · {c.tipo_documento} {c.documento}')
     if c.empresa:
         texto(f'Representación · {c.nombres} {c.apellido_paterno} {c.apellido_materno} · DNI {c.dni_representante}')

@@ -112,8 +112,8 @@ def correo_demo(request, pk):
         raise Http404
     pago = get_object_or_404(Pago, pk=pk, anulado=False)
     exigir_sede(request.user, pago.agencia_id, pago.prestamo.agencia_id)
-    email = EmailMessage('Costa Norte · Demostración', 'Se adjuntan la constancia y el cronograma académicos.',
-                         'demo@costanorte.invalid', ['cliente@example.invalid'], connection=EmailBackend())
+    email = EmailMessage('Préstamos Castillo · Demostración', 'Se adjuntan la constancia y el cronograma académicos.',
+                         'demo@prestamoscastillo.invalid', ['cliente@example.invalid'], connection=EmailBackend())
     email.attach('constancia.pdf', pdf_comprobante(pago, enlace_recibo(request, pago)), 'application/pdf')
     email.attach('cronograma.pdf', pdf_cronograma(pago.prestamo), 'application/pdf')
     email.send()

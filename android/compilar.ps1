@@ -22,7 +22,7 @@ $jar = Join-Path $work 'codigo.jar'
 Checked "$javaDir/bin/jar.exe" @('cf',$jar,'-C',$classes,'.')
 Checked "$bt/d8.bat" @('--min-api','26','--lib',$platform,'--output',$dex,$jar)
 $apk = Join-Path $work 'app.apk'
-Checked "$bt/aapt2.exe" @('link','--manifest',(Join-Path $PSScriptRoot 'src/main/AndroidManifest.xml'),'-I',$platform,'--min-sdk-version','26','--target-sdk-version','35','--version-code','1','--version-name','1.0','-o',$apk)
+Checked "$bt/aapt2.exe" @('link','--manifest',(Join-Path $PSScriptRoot 'src/main/AndroidManifest.xml'),'-I',$platform,'--min-sdk-version','26','--target-sdk-version','35','--version-code','2','--version-name','1.1','-o',$apk)
 Push-Location $dex
 try { Checked "$bt/aapt.exe" @('add',$apk,'classes.dex') } finally {Pop-Location}
 $aligned = Join-Path $work 'alineado.apk'
@@ -31,9 +31,9 @@ $keydir = Join-Path (Split-Path $PSScriptRoot) '.demo-local'
 New-Item -ItemType Directory -Force -Path $keydir | Out-Null
 $key = Join-Path $keydir 'android-demo.p12'
 if (!(Test-Path $key)) {
-    Checked "$javaDir/bin/keytool.exe" @('-genkeypair','-alias','demo','-keyalg','RSA','-keystore',$key,'-storepass','android','-keypass','android','-dname','CN=Costa Norte Demo','-validity','3650')
+    Checked "$javaDir/bin/keytool.exe" @('-genkeypair','-alias','demo','-keyalg','RSA','-keystore',$key,'-storepass','android','-keypass','android','-dname','CN=Prestamos Castillo Demo','-validity','3650')
 }
-$final = Join-Path $out 'AvisosCostaNorte.apk'
+$final = Join-Path $out 'AvisosPrestamosCastillo.apk'
 Checked "$bt/apksigner.bat" @('sign','--ks',$key,'--ks-pass','pass:android','--out',$final,$aligned)
 Checked "$bt/apksigner.bat" @('verify','--verbose',$final)
 Write-Output $final

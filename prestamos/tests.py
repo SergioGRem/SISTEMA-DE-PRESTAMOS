@@ -360,7 +360,7 @@ class SistemaPrestamosTests(TestCase):
         self.assertContains(pagina, 'mes calendario')
         self.assertNotContains(pagina, 'cada 30 días')
         datos = {'dni': cliente.dni, 'monto': '2000', 'plazo_meses': '6'}
-        for tipo in ('contrato', 'resumen', 'cronograma'):
+        for tipo in ('contrato', 'resumen', 'cronograma', 'privacidad', 'origen'):
             url = reverse('documento_previo', args=[tipo])
             self.assertEqual(self.client.get(url).status_code, 405)
             resp = self.client.post(url, datos)
@@ -377,6 +377,63 @@ class SistemaPrestamosTests(TestCase):
         self.assertFalse(cliente.prestamos.exists())
         self.client.post(reverse('prestamo_nuevo'), dict(datos, tyc='on'))
         self.assertIn('mes calendario', cliente.prestamos.get().tyc_texto)
+
+    @override_settings(YAPE_DEMO=True)
+    def test_mutuo_castillo_respeta_modelo_y_separa_anexos(self):
+        from pypdf import PdfReader
+        from .mutuo import PLANTILLA
+        from .pdf import pdf_contrato
+        cliente = self._cliente('81000030')
+        p = sv.crear_prestamo(cliente, Decimal('5000'), 5, self.cajero_tru, True, sv.hoy())
+        copia = PdfReader(io.BytesIO(pdf_contrato(p)))
+        base = PdfReader(PLANTILLA)
+        self.assertEqual(len(copia.pages), 3)
+        for i, pg in enumerate(copia.pages):
+            self.assertIn(' '.join(base.pages[i].extract_text().split()), ' '.join(pg.extract_text().split()))
+            self.assertEqual(len(pg.images), 0)
+        uno = copia.pages[0].extract_text()
+        self.assertIn('10190981245', uno)
+        self.assertIn('Edward Fernando Castillo Robles', uno)
+        self.assertIn(cliente.nombre_completo, uno)
+        self.assertIn(p.codigo, uno)
+        self.assertIn(cliente.dni, copia.pages[2].extract_text())
+        self.client.force_login(self.cajero_tru)
+        detalle = self.client.get(reverse('prestamo_detalle', args=[p.pk]))
+        for n in (1, 2, 4, 5):
+            self.assertContains(detalle, f'Anexo {n} ·')
+        self.assertNotContains(detalle, 'Anexo 3 ·')
+        self.assertTrue(self.client.get(reverse('cronograma_pdf', args=[p.pk])).content.startswith(b'%PDF'))
+
+    @override_settings(YAPE_DEMO=True)
+    def test_revision_anterior_no_duplica_prestamo(self):
+        from pypdf import PdfReader
+        from .models import Bitacora
+        cliente = self._cliente('81000031')
+        p = sv.crear_prestamo(cliente, Decimal('5000'), 5, self.cajero_tru, True, sv.hoy())
+        original = 'Préstamos Costa Norte S.A.C. | RUC 20601234568 | Trujillo'
+        Prestamo.objects.filter(pk=p.pk).update(empresa_snapshot=original)
+        p.refresh_from_db()
+        previo = p.fecha_tyc
+        url = reverse('revisar_empresa', args=[p.pk])
+        self.client.force_login(self.cajero_piu)
+        self.assertEqual(self.client.post(url, {'aceptacion': 'si'}).status_code, 404)
+        self.client.force_login(self.cajero_tru)
+        self.assertContains(self.client.get(reverse('prestamo_detalle', args=[p.pk])), 'Registrar nueva aceptación')
+        pdf = self.client.get(reverse('contrato_pdf', args=[p.pk])).content
+        self.assertIn('10190981245', PdfReader(io.BytesIO(pdf)).pages[0].extract_text())
+        with self.assertRaises(ValidationError):
+            sv.firmar_prestamo(p, self.gerente_tru, pdf)
+        self.client.post(url, {})
+        p.refresh_from_db()
+        self.assertEqual((p.empresa_snapshot, p.fecha_tyc), (original, previo))
+        for _ in range(2):
+            self.client.post(url, {'aceptacion': 'si'})
+        p.refresh_from_db()
+        self.assertIn('Préstamos Castillo', p.empresa_snapshot)
+        self.assertEqual(cliente.prestamos.count(), 1)
+        self.assertEqual(cliente.cupo_disponible, Decimal('5000'))
+        self.assertEqual(Bitacora.objects.filter(accion='REVISION_PRESTAMISTA').count(), 1)
+        self.assertFalse(p.fecha_firma)
 
     def test_intersede_caja_y_gerencia(self):
         p = self._prestamo_activo('81000019', '2000', 6, sv.hoy(), self.piu)

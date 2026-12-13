@@ -1,4 +1,4 @@
-# Costa Norte · Demostración local con Android
+# Préstamos Castillo · Demostración local con Android
 
 ## Preparar Windows
 
@@ -21,8 +21,8 @@ Si Windows tiene varias interfaces, consulta `ipconfig` y agrega `-IP` seguido d
 
 ## Vincular y cobrar
 
-1. Copia a tu Android 8 o superior el APK incluido en `android/build` y el archivo privado `.demo-local/vincular-android.json` generado por tu PC. Transfiere este último directamente al teléfono del titular.
-2. Instala y abre **Avisos Costa Norte**. Usa **Importar vinculación de la PC**, selecciona el JSON y autoriza el acceso a las notificaciones. La app filtra los mensajes de ingreso de S/ 1 de Yape. Si no reconoce el formato, el cobro queda pendiente. Puedes revocar el acceso en Ajustes y desvincular la PC en la app.
+1. Copia a tu Android 8 o superior el APK `android/build/AvisosPrestamosCastillo.apk` y el archivo privado `.demo-local/vincular-android.json` generado por tu PC. Transfiere este último directamente al teléfono del titular.
+2. Instala y abre **Avisos Préstamos Castillo**. Usa **Importar vinculación de la PC**, selecciona el JSON y autoriza el acceso a las notificaciones. La app filtra los mensajes de ingreso de S/ 1 de Yape. Si no reconoce el formato, el cobro queda pendiente. Puedes revocar el acceso en Ajustes y desvincular la PC en la app.
 3. Entra en la web con el administrador académico indicado en README.md. En **Empresa, SUNAT y Yape**, carga el QR auténtico, el titular y el número receptor. Si vas a usar el flujo de caja, registra también las firmas del cajero y del gerente en **Firmas del equipo**.
 4. Sigue la [apertura desde Tesorería](MANUAL_COSTA_NORTE.md). Como cajero de Trujillo, recibe el fondo, abre un préstamo vigente, elige **Registrar pago**, introduce el importe académico y selecciona **Yape**. Cada operación de Yape en este entorno solicita S/ 1 real, independientemente del importe académico.
 5. El pagador escanea el QR en Yape e ingresa S/ 1. Coteja el movimiento en la app receptora, selecciona el aviso por nombre y hora en Django, escribe el número de operación y confirma. El sistema conserva el identificador utilizado e impide una segunda asignación.

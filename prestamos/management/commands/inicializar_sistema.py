@@ -39,16 +39,16 @@ def _imagen_qr_yape(numero, titular):
 
 
 class Command(BaseCommand):
-    help = 'Inicializa configuración, 5 agencias Costa Norte, usuarios por rol y opcionalmente datos demo.'
+    help = 'Inicializa configuración, 5 agencias de Préstamos Castillo, usuarios por rol y opcionalmente datos demo.'
 
     def add_arguments(self, parser):
         parser.add_argument('--demo', action='store_true', help='Crea clientes y préstamos de ejemplo.')
 
     def handle(self, *args, **options):
         config = Configuracion.obtener()
-        config.nombre_empresa = 'Préstamos Costa Norte S.A.C.'
-        config.ruc = '20601234568'
-        config.direccion_empresa = 'Av. España 1240, Trujillo - La Libertad'
+        config.nombre_empresa = 'Préstamos Castillo'
+        config.ruc = '10190981245'
+        config.direccion_empresa = 'Trujillo, La Libertad'
         config.tea = Decimal('30.00')
         config.mora_diaria = Decimal('1.00')
         config.monto_minimo = Decimal('1000.00')
@@ -58,7 +58,7 @@ class Command(BaseCommand):
         config.dias_entre_cuotas = 30
         if not getattr(settings, 'YAPE_DEMO', False) and not config.yape_numero:
             config.yape_numero = '944800123'
-            config.yape_titular = 'PRESTAMOS COSTA NORTE SAC'
+            config.yape_titular = 'PRESTAMOS CASTILLO'
         config.cuentas_bancarias = (
             'BCP Soles: 570-2489102-0-45  |  CCI: 00257000248910204512\n'
             'BBVA Soles: 0011-0245-0100045812  |  CCI: 01124500010004581295\n'

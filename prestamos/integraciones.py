@@ -16,7 +16,7 @@ from .validadores import calcular_digito_verificador_dni, validar_dni_estricto, 
 CACHE_TTL = 86400  # 24 horas
 HEADERS_BASE = {
     'Accept': 'application/json',
-    'User-Agent': 'PrestamosCostaNorte/2.0',
+    'User-Agent': 'PrestamosCastillo/2.0',
 }
 
 

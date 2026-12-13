@@ -47,7 +47,7 @@ def _tabla(datos, anchos, cabecera=True):
 
 def _encabezado(config, titulo):
     return [
-        *([Paragraph('<b>DEMOSTRACIÓN ACADÉMICA · EMPRESA FICTICIA</b>', CENTRO)]
+        *([Paragraph('<b>DEMOSTRACIÓN ACADÉMICA · SIN VALOR COMERCIAL</b>', CENTRO)]
           if getattr(settings, 'YAPE_DEMO', False) else []),
         Paragraph(f'<b>{escape(config.nombre_empresa)}</b>', CENTRO),
         Paragraph(f'RUC {escape(config.ruc)} - {escape(config.direccion_empresa)}', CENTRO),
@@ -84,14 +84,14 @@ def _qr_imagen(texto, tam):
 
 def pdf_comprobante(pago, url_verificacion=''):
     """Ticket de 80 mm de ancho."""
-    config = Configuracion.obtener()
+    emisor = pago.emisor
     p = pago.prestamo
     ancho = 80 * mm
     chico = ParagraphStyle('ch', parent=NORMAL, fontSize=8, leading=10)
     chico_c = ParagraphStyle('chc', parent=chico, alignment=TA_CENTER)
     el = [
-        Paragraph(f'<b>{escape(config.nombre_empresa)}</b>', chico_c),
-        Paragraph(f'RUC {escape(config.ruc)}', chico_c),
+        Paragraph(f'<b>{escape(emisor["nombre_empresa"])}</b>', chico_c),
+        Paragraph(f'RUC {escape(emisor["ruc"])}', chico_c),
         Paragraph(f'Cobro en {escape(pago.agencia.nombre)} · {escape(pago.agencia.direccion)}', chico_c),
         Paragraph(f'Sede del préstamo: {escape(pago.prestamo.agencia.nombre)}', chico_c),
         Spacer(1, 2 * mm),

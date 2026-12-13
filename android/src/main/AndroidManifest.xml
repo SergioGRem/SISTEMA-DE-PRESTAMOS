@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="pe.costanorte.avisos">
  <uses-permission android:name="android.permission.INTERNET"/>
- <application android:theme="@android:style/Theme.Material.Light" android:label="Avisos Costa Norte" android:allowBackup="false" android:usesCleartextTraffic="false">
+ <application android:theme="@android:style/Theme.Material.Light" android:label="Avisos Préstamos Castillo" android:allowBackup="false" android:usesCleartextTraffic="false">
   <activity android:name=".Inicio" android:exported="true">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>

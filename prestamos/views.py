@@ -273,7 +273,7 @@ def cliente_detalle(request, pk):
 def documento_previo(request, tipo):
     from .documentos import vista_previa
     from django.http import Http404, HttpResponseNotAllowed
-    if tipo not in ('contrato', 'resumen', 'cronograma'):
+    if tipo not in ('contrato', 'resumen', 'cronograma', 'privacidad', 'origen'):
         raise Http404
     if request.method != 'POST':
         return HttpResponseNotAllowed(['POST'])
@@ -320,6 +320,8 @@ def prestamo_detalle(request, pk):
     if local and getattr(settings, 'YAPE_DEMO', False):
         from .documentos import DOCUMENTOS
         documentos = DOCUMENTOS.copy()
+        if p.estado == Prestamo.RECHAZADO:
+            documentos.pop('cronograma')
         if not hasattr(p, 'desembolso'):
             documentos.pop('desembolso')
         if p.estado != Prestamo.PAGADO:
@@ -334,6 +336,7 @@ def prestamo_detalle(request, pk):
         wa = f'https://wa.me/51{p.cliente.celular}?text={quote(msg)}'
     return render(request, 'prestamos/prestamo_detalle.html', {
         'p': p, 'ec': ec, 'local': local, 'documentos': documentos,
+        'revision_empresa': sv.requiere_revision_empresa(p),
         'pagos': p.pagos.select_related('usuario', 'agencia') if local else p.pagos.filter(agencia_id=u.agencia_id),
         'puede_firmar': p.estado == Prestamo.PENDIENTE and not p.fecha_firma and p.registrado_por_id != u.pk and (es_gerente_agencia or u.es_admin),
         'puede_entregar': p.estado == Prestamo.PENDIENTE and p.fecha_firma and u.rol == Usuario.CAJERO and u.agencia_id == p.agencia_id and getattr(settings, 'YAPE_DEMO', False),
@@ -406,6 +409,30 @@ def prestamo_judicial(request, pk):
 
 
 @login_required
+@require_POST
+def revisar_empresa(request, pk):
+    from django.db import transaction
+    from django.utils import timezone
+    with transaction.atomic():
+        p = get_object_or_404(Prestamo.objects.select_for_update(), pk=pk)
+        exigir_sede(request.user, p.agencia_id)
+        if not sv.requiere_revision_empresa(p) or request.POST.get('aceptacion') != 'si':
+            messages.error(request, 'Revise el estado de la solicitud y la aceptación del cliente.')
+        else:
+            anterior = p.empresa_snapshot
+            fecha_anterior = p.fecha_tyc
+            p.empresa_snapshot = sv.empresa_documental(p)
+            p.fecha_tyc = timezone.now()
+            p.tyc_aceptado = True
+            p.save(update_fields=['empresa_snapshot', 'fecha_tyc', 'tyc_aceptado'])
+            registrar_evento('REVISION_PRESTAMISTA', agencia=p.agencia, entidad='Prestamo',
+                             referencia=p.codigo, request=request,
+                             detalle=f'Aceptación previa {fecha_anterior} · {anterior}. Nueva aceptación {p.fecha_tyc} · {p.empresa_snapshot}')
+            messages.success(request, 'Aceptación actualizada. La solicitud conserva su número y su cupo.')
+    return redirect('prestamo_detalle', p.pk)
+
+
+@login_required
 def contrato_pdf(request, pk):
     p = get_object_or_404(Prestamo.objects.select_related('cliente', 'agencia', 'gerente_firmante'), pk=pk)
     if not request.user.es_admin and p.agencia_id != request.user.agencia_id:
@@ -415,6 +442,7 @@ def contrato_pdf(request, pk):
         resp['Content-Disposition'] = f'attachment; filename="ejemplar_suscrito_{p.codigo}.pdf"'
         return resp
     resp = HttpResponse(bytes(p.contrato_archivado) if p.contrato_archivado else pdf_contrato(p), content_type='application/pdf')
+    resp['Cache-Control'] = 'private, no-store'
     resp['Content-Disposition'] = f'inline; filename="contrato_{p.codigo}.pdf"'
     return resp
 
@@ -423,8 +451,8 @@ def contrato_pdf(request, pk):
 def cronograma_pdf(request, pk):
     p = get_object_or_404(Prestamo.objects.select_related('cliente', 'agencia'), pk=pk)
     exigir_sede(request.user, p.agencia_id)
-    if not p.cuotas.exists():
-        messages.error(request, 'El cronograma existe recién cuando el préstamo es firmado y desembolsado.')
+    if not p.cuotas.exists() and p.estado != Prestamo.PENDIENTE:
+        messages.error(request, 'Este préstamo no tiene cronograma disponible.')
         return redirect('prestamo_detalle', pk)
     resp = HttpResponse(pdf_cronograma(p), content_type='application/pdf')
     resp['Content-Disposition'] = f'inline; filename="cronograma_{p.codigo}.pdf"'
@@ -478,7 +506,7 @@ def comprobante(request, pk):
     puede_anular = (not pago.anulado and ultimo_vigente and ultimo_vigente.pk == pago.pk
                     and (u.es_admin or es_gerente_sede))
     url_verif = enlace_recibo(request, pago)
-    msg = (f'{Configuracion.obtener().nombre_empresa}: pago registrado. Comprobante {pago.numero_comprobante}, '
+    msg = (f'{pago.emisor["nombre_empresa"]}: pago registrado. Comprobante {pago.numero_comprobante}, '
            f'S/ {pago.monto} ({pago.get_medio_display()}) el {pago.fecha:%d/%m/%Y}. '
            f'Saldo pendiente: S/ {pago.saldo_despues}. Verifique: {url_verif}')
     if pago.importe_real_demo:
@@ -530,7 +558,7 @@ def verificar_comprobante(request, token):
     except Exception:
         valido = False
     return render(request, 'prestamos/verificar_comprobante.html', {
-        'valido': valido, 'pago': pago, 'config': Configuracion.obtener(),
+        'valido': valido, 'pago': pago, 'config': pago.emisor if pago else Configuracion.obtener(),
     })
 
 

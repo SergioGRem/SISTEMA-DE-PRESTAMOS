@@ -18,8 +18,8 @@ nombre_validator = RegexValidator(
 class Configuracion(models.Model):
     """Parámetros generales de la empresa. Siempre existe un único registro (pk=1)."""
 
-    nombre_empresa = models.CharField(max_length=150, default='Préstamos Costa Norte S.A.C.')
-    ruc = models.CharField(max_length=11, default='20601234568')
+    nombre_empresa = models.CharField(max_length=150, default='Préstamos Castillo')
+    ruc = models.CharField(max_length=11, default='10190981245')
     direccion_empresa = models.CharField(max_length=200, default='Trujillo, La Libertad')
 
     tea = models.DecimalField('TEA (%)', max_digits=6, decimal_places=2, default=Decimal('30.00'))
@@ -308,6 +308,15 @@ class Cuota(models.Model):
 
 
 class Pago(models.Model):
+    @property
+    def emisor(self):
+        # Las cobranzas históricas importadas no tienen jornada propia.
+        config = Configuracion.obtener()
+        if self.jornada_id is None and self.prestamo.empresa_snapshot.count(' | ') >= 2:
+            nombre, ruc, _ = self.prestamo.empresa_snapshot.split(' | ', 2)
+            return {'nombre_empresa': nombre, 'ruc': ruc.removeprefix('RUC ').strip()}
+        return {'nombre_empresa': config.nombre_empresa, 'ruc': config.ruc}
+
     prepago = models.BooleanField(default=False)
     intereses_previos = models.JSONField(default=dict, blank=True)
     ahorro_interes = models.DecimalField(max_digits=12, decimal_places=2, default=Decimal('0.00'))

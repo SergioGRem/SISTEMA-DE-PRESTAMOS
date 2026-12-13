@@ -1,4 +1,4 @@
-# Sistema de Préstamos Personales – Costa Norte
+# Sistema de Préstamos Personales – Préstamos Castillo
 
 Para la demo local actual consulta [el manual de tesorería, caja y pruebas](MANUAL_COSTA_NORTE.md) y [la guía Android](GUIA_DEMO.md). La guía local tiene prioridad sobre los ejemplos antiguos de instalación.
 

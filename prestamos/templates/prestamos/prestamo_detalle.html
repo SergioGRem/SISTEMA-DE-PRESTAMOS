@@ -15,14 +15,15 @@
   <div class="d-flex flex-wrap gap-2 no-print">
     {% if puede_pagar and caja_propia %}<a class="btn btn-primary fw-semibold" href="{% url 'pago_nuevo' p.pk %}"><i class="bi bi-cash-coin me-1"></i>Registrar pago</a>{% endif %}
     {% if local %}<a class="btn btn-outline-dark" target="_blank" href="{% url 'contrato_pdf' p.pk %}"><i class="bi bi-file-earmark-pdf me-1"></i>Contrato PDF</a>
-    {% if ec %}<a class="btn btn-outline-secondary" target="_blank" href="{% url 'cronograma_pdf' p.pk %}"><i class="bi bi-table me-1"></i>Cronograma PDF</a>{% endif %}
+    {% if ec or p.estado == "PENDIENTE" %}<a class="btn btn-outline-secondary" target="_blank" href="{% url 'cronograma_pdf' p.pk %}"><i class="bi bi-table me-1"></i>Cronograma PDF</a>{% endif %}
     {% if whatsapp %}<a class="btn btn-success" target="_blank" href="{{ whatsapp }}"><i class="bi bi-whatsapp me-1"></i>Recordar cuota</a>{% endif %}
     {% if p.ejemplar_firmado %}<a class="btn btn-outline-primary" href="{% url 'contrato_pdf' p.pk %}?original=1">Descargar ejemplar firmado</a>{% endif %}
     {% endif %}
-    {% if puede_firmar %}
+    {% if puede_firmar and not revision_empresa %}
       <form method="post" enctype="multipart/form-data" action="{% url 'prestamo_firmar' p.pk %}"
             data-confirm-title="Aprobar y firmar contrato"
             data-confirm="¿Confirma la firma de {{ p.codigo }} por {{ p.monto|soles }}? La entrega se registra después en caja.">{% csrf_token %}
+        <p class="small">La copia del contrato se imprime sin firmas. Adjunta el ejemplar suscrito por ambas partes. La aprobación interna no reproduce la firma del prestamista.</p>
         <label class="d-block small">Ejemplar completo firmado por ambas partes (PDF)<input type="file" class="form-control" name="ejemplar" accept="application/pdf" required></label>
         <button class="btn btn-warning fw-semibold">Aprobar y firmar</button></form>
     {% endif %}
@@ -39,8 +40,19 @@
   </div>
 </div>
 
-{% if documentos %}<details class="card p-3 mb-3 no-print">
-  <summary class="fw-semibold">Expediente académico · Documentos PDF</summary>
+{% if revision_empresa %}
+<section class="card border-warning p-3 mb-3">
+  <h5>Revisión por cambio de prestamista</h5>
+  <p>La aceptación anterior corresponde a Costa Norte. Los PDF muestran la propuesta de Préstamos Castillo. Revisa el contrato y los anexos con el cliente antes de continuar. Se conservan el código, el monto, el plazo y el cupo reservado.</p>
+  <details class="mb-2"><summary>Condiciones académicas de esta solicitud</summary><div class="small" style="white-space:pre-line">{{ p.tyc_texto }}</div></details>
+  <form method="post" action="{% url 'revisar_empresa' p.pk %}">{% csrf_token %}
+    <label class="d-block mb-2"><input type="checkbox" required name="aceptacion" value="si"> El cliente ha revisado los documentos y acepta continuar con Préstamos Castillo en esta simulación.</label>
+    <button class="btn btn-primary">Registrar nueva aceptación</button>
+  </form>
+</section>
+{% endif %}
+{% if documentos %}<details {% if revision_empresa %}open{% endif %} class="card p-3 mb-3 no-print">
+  <summary class="fw-semibold">Expediente y anexos · PDF</summary>
   <div class="d-flex flex-wrap gap-2 mt-3">{% for tipo,nombre in documentos.items %}
     <a target="_blank" class="btn btn-sm btn-outline-primary" href="{% url 'documento' p.pk tipo %}">{{ nombre }}</a>
   {% endfor %}</div>

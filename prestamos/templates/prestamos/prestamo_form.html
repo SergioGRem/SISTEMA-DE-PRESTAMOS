@@ -48,17 +48,21 @@
       <p class="small mb-2">Completa el documento, monto y plazo para revisar, imprimir o descargar los borradores sin registrar el préstamo ni reservar cupo.</p>
       <div class="d-flex flex-wrap gap-2">
         <button type="button" class="btn btn-outline-primary" data-previa="{% url 'documento_previo' 'contrato' %}"><i class="bi bi-file-earmark-pdf"></i> Ver contrato</button>
-        <button type="button" class="btn btn-outline-primary" data-previa="{% url 'documento_previo' 'resumen' %}">Hoja resumen</button>
-        <button type="button" class="btn btn-outline-primary" data-previa="{% url 'documento_previo' 'cronograma' %}">Ver cronograma</button>
+        <button type="button" class="btn btn-outline-primary" data-previa="{% url 'documento_previo' 'resumen' %}">1 · Hoja resumen</button>
+        <button type="button" class="btn btn-outline-primary" data-previa="{% url 'documento_previo' 'cronograma' %}">2 · Cronograma</button>
+        <button type="button" class="btn btn-outline-primary" data-previa="{% url 'documento_previo' 'privacidad' %}">4 · Privacidad</button>
+        <button type="button" class="btn btn-outline-primary" data-previa="{% url 'documento_previo' 'origen' %}">5 · Origen de fondos</button>
       </div>
+      <p class="small text-muted mt-2 mb-0">El anexo 3, constancia de desembolso, se habilita al entregar el dinero. El número de contrato se asigna al registrar la solicitud.</p>
       <div class="small text-danger mt-2" role="alert" id="aviso-previa"></div>
     </section>
-    <label class="form-label fw-semibold">Términos y Condiciones del Contrato</label>
+    <label class="form-label fw-semibold">Condiciones del ejercicio académico</label>
+    <p class="small text-muted">Estas reglas de simulación se presentan por separado. Revisa el contrato completo y sus anexos antes de continuar.</p>
     <div class="border rounded p-2 mb-2 bg-light small" style="max-height:200px;overflow:auto;white-space:pre-line">{{ config.condiciones_vigentes }}</div>
     <div class="form-check mb-3">
       {{ form.tyc }}
       <label class="form-check-label fw-semibold" for="{{ form.tyc.id_for_label }}">
-        {{ form.tyc.label }} <span class="text-danger">*</span>
+        El cliente revisó el contrato, los anexos disponibles y acepta las condiciones de la simulación <span class="text-danger">*</span>
       </label>
       {% for e in form.tyc.errors %}<div class="text-danger small">Debe aceptar los Términos y Condiciones para registrar el préstamo.</div>{% endfor %}
     </div>

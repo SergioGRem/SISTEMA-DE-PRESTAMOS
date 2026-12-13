@@ -23,7 +23,7 @@ def borrador(pago):
     """Ejercicio de conciliación sin datos de identificación ni valores fiscales."""
     factura = pago.prestamo.cliente.tipo_documento == 'RUC'
     serie = 'FDEM' if factura else 'BDEM'
-    raiz = ET.Element('SimulacionCostaNorte', validezFiscal='NINGUNA', moneda='PEN')
+    raiz = ET.Element('SimulacionPrestamosCastillo', validezFiscal='NINGUNA', moneda='PEN')
     ET.SubElement(raiz, 'Operacion', referencia=pago.numero_comprobante,
                   fecha=pago.fecha.isoformat(), estado='ANULADA' if pago.anulado else 'VIGENTE')
     ET.SubElement(raiz, 'DocumentoIlustrativo', clase='Factura' if factura else 'Boleta',

@@ -339,12 +339,27 @@ def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitad
     return p
 
 
+def requiere_revision_empresa(p):
+    return (p.estado == Prestamo.PENDIENTE and not p.fecha_firma and not p.contrato_archivado
+            and not p.ejemplar_firmado and p.empresa_snapshot.startswith('Préstamos Costa Norte S.A.C. | RUC 20601234568 | ')
+            and Configuracion.obtener().ruc == '10190981245')
+
+
+def empresa_documental(p):
+    if requiere_revision_empresa(p):
+        c = Configuracion.obtener()
+        return f'{c.nombre_empresa} | RUC {c.ruc} | {c.direccion_empresa}'
+    return p.empresa_snapshot
+
+
 @transaction.atomic
 def firmar_prestamo(prestamo, gerente, ejemplar=None, *, historico=False):
     """La firma reserva el cupo. Solo la carga histórica importa créditos ya entregados."""
     prestamo = Prestamo.objects.select_for_update().get(pk=prestamo.pk)
     if prestamo.estado != Prestamo.PENDIENTE or prestamo.fecha_firma:
         raise ValidationError('Solo se pueden firmar préstamos pendientes.')
+    if not historico and requiere_revision_empresa(prestamo):
+        raise ValidationError('Debe registrarse la nueva aceptación del cliente al cambiar el prestamista.')
     if not historico and prestamo.registrado_por_id == gerente.pk:
         raise ValidationError('Otro responsable debe revisar y firmar esta solicitud.')
     es_gerente_sede = gerente.es_gerente and gerente.agencia_id == prestamo.agencia_id
