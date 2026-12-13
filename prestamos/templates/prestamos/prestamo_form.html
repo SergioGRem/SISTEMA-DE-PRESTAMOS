@@ -69,7 +69,7 @@
   </form>
   <dialog id="previa" class="border-0 shadow rounded-3 p-3" style="width:min(920px,96vw)" aria-label="Vista previa del documento">
     <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
-      <strong class="me-auto">Borrador · Sin registrar</strong>
+      <strong class="me-auto" id="titulo-previa">Borrador</strong>
       <a class="btn btn-outline-primary btn-sm" id="abrir-pdf" target="_blank" rel="noopener">Abrir para imprimir</a>
       <a class="btn btn-primary btn-sm" id="descargar-pdf">Descargar PDF</a>
       <button class="btn btn-sm btn-outline-secondary" type="button" id="cerrar-pdf">Cerrar</button>
@@ -157,6 +157,7 @@
       pdf = URL.createObjectURL(archivo);
       visor.src = document.getElementById('abrir-pdf').href = document.getElementById('descargar-pdf').href = pdf;
       document.getElementById('descargar-pdf').download = boton.dataset.previa.split('/').at(-2)+'-preliminar.pdf';
+      document.getElementById('titulo-previa').textContent = boton.textContent.trim() + ' · Borrador';
       dialogo.showModal();
     } catch { aviso.textContent = 'No se pudo abrir el PDF. Revisa tu sesión e inténtalo de nuevo.'; }
     finally { botones.forEach(b => b.disabled = false); }

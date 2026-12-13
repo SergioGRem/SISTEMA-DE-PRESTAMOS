@@ -6,18 +6,16 @@ from xml.sax.saxutils import escape
 import qrcode
 from django.conf import settings
 from reportlab.lib import colors
-from reportlab.lib.enums import TA_CENTER, TA_JUSTIFY
+from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
 from reportlab.platypus import (Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle)
 
 from .models import Configuracion
-from .servicios import estado_cuenta
 
 ESTILOS = getSampleStyleSheet()
 NORMAL = ParagraphStyle('n', parent=ESTILOS['Normal'], fontSize=9, leading=12)
-JUST = ParagraphStyle('j', parent=NORMAL, alignment=TA_JUSTIFY)
 CENTRO = ParagraphStyle('c', parent=NORMAL, alignment=TA_CENTER)
 TITULO = ParagraphStyle('t', parent=ESTILOS['Title'], fontSize=14, spaceAfter=6)
 SUB = ParagraphStyle('s', parent=ESTILOS['Heading3'], fontSize=10, spaceBefore=6, spaceAfter=4)
@@ -66,146 +64,14 @@ def _construir(elementos, pagesize=A4, margen=15 * mm):
     return buf.getvalue()
 
 
-def _tabla_cronograma(prestamo):
-    filas = [['N°', 'Vencimiento', 'Saldo capital', 'Capital', 'Interés', 'Cuota']]
-    for c in prestamo.cuotas.all():
-        filas.append([c.numero, _fecha(c.fecha_vencimiento), _soles(c.saldo_inicial),
-                      _soles(c.capital), _soles(c.interes), _soles(c.monto)])
-    t = _tabla(filas, [12 * mm, 28 * mm, 34 * mm, 30 * mm, 30 * mm, 30 * mm])
-    t.setStyle(TableStyle([('ALIGN', (2, 1), (-1, -1), 'RIGHT')]))
-    return t
-
-
-def _datos_prestamo(prestamo):
-    c = prestamo.cliente
-    cuota = prestamo.cuota_fija
-    fecha = prestamo.fecha_prestamo or prestamo.fecha_solicitada
-    if prestamo.estado == prestamo.PENDIENTE:
-        from .documentos import condiciones
-        fecha, plan, _ = condiciones(prestamo)
-        cuota = plan[0]['monto']
-        total_int = sum(f['interes'] for f in plan)
-    else:
-        total_int = sum(x.interes for x in prestamo.cuotas.all()) if cuota is not None else None
-    def celda(valor):
-        return Paragraph(escape(str(valor)), ParagraphStyle('dato', parent=NORMAL, fontSize=8, leading=10))
-    return _tabla([
-        ['Cliente', celda(c.nombre_completo), c.tipo_documento, c.documento],
-        ['Dirección', celda(c.direccion), 'Celular', c.celular],
-        ['Préstamo', prestamo.codigo, 'Agencia', prestamo.agencia.nombre],
-        ['Monto', _soles(prestamo.monto), 'Fecha base', _fecha(fecha)],
-        ['Plazo', (f'{prestamo.plazo_meses} cuotas mensuales' if prestamo.mes_calendario else f'{prestamo.plazo_meses} cuotas cada {prestamo.dias_entre_cuotas} días'),
-         'TEA', f'{prestamo.tea}%'],
-        ['Primera cuota', _soles(cuota) if cuota is not None else 'Ver cronograma', 'Total intereses', _soles(total_int) if total_int is not None else 'Ver cronograma'],
-        ['Mora', f'{prestamo.mora_diaria}% diario sobre lo vencido', '', ''],
-    ], [25 * mm, 70 * mm, 28 * mm, 57 * mm], cabecera=False)
-
-
 def pdf_contrato(prestamo):
-    config = Configuracion.obtener()
-    c = prestamo.cliente
-    titulo = f'CONTRATO DE MUTUO DINERARIO N° {prestamo.codigo}' if prestamo.pk else 'CONTRATO DE MUTUO DINERARIO · BORRADOR'
-    el = _encabezado(config, titulo)
-    if not prestamo.pk:
-        el.append(Paragraph('Vista previa sin aceptación, firma ni desembolso. Verifique los datos y las fechas antes de registrar la solicitud.', SUB))
-    el.append(Paragraph(
-        f'Conste por el presente documento el contrato de préstamo que celebran, de una parte, '
-        f'<b>{escape(config.nombre_empresa)}</b>, con RUC {escape(config.ruc)}, a través de su agencia '
-        f'<b>{escape(prestamo.agencia.nombre)}</b>, representada por su gerente '
-        f'<b>{escape(str(prestamo.gerente_firmante or "________________"))}</b>, a quien se denominará LA EMPRESA; '
-        f'y de la otra parte <b>{escape(c.nombre_completo)}</b>, con {c.tipo_documento} <b>{escape(c.documento)}</b>, '
-        f'{("representada por " + escape(c.nombres + " " + c.apellido_paterno + " " + c.apellido_materno) + ", DNI " + c.dni_representante + ", ") if c.dni_representante else ""}'
-        f'con domicilio en {escape(c.direccion)}, a quien se denominará EL CLIENTE, '
-        f'en los términos siguientes:', JUST))
-    el.append(Paragraph('Condiciones del préstamo', SUB))
-    el.append(_datos_prestamo(prestamo))
-    if getattr(settings, 'YAPE_DEMO', False):
-        from .documentos import condiciones
-        base, plan, tasa = condiciones(prestamo)
-        total = sum(f['monto'] for f in plan)
-        el.append(Paragraph(
-            f'Fecha base {_fecha(base)} · TCEA estimada {tasa}% · Total programado {_soles(total)}. '
-            'Flujos en soles, base 360, sin seguros, comisiones ni gastos. Revisar la hoja resumen antes de firmar.', NORMAL))
-        el.append(Paragraph('Condiciones específicas del ejercicio académico', SUB))
-        for texto in (
-            'La firma documenta la aprobación. La entrega simulada se acredita por constancia independiente y activa el cronograma. Cada parte conserva un ejemplar.',
-            'El límite conjunto es S/ 10 000 por titular. Cada préstamo pendiente, activo o judicial reserva todo su importe hasta su rechazo o cancelación total.',
-            'La imputación sigue el orden de vencimiento y cubre mora, interés y capital. La tasa de mora es un supuesto didáctico. El abono vencido suspende la mora desde el día siguiente hasta fin de mes.',
-            'El adelanto paga cuotas programadas. El prepago a capital cubre lo exigible y el interés devengado, reduce el plazo y descuenta intereses futuros sin penalidad.',
-            'Se admiten efectivo, transferencia y Yape académicos. En Yape solo se recibe S/ 1 real por operación. La aplicación académica se muestra por separado y no acredita una deuda real.',
-            'Las condiciones se conservan con el expediente. Revisar los datos de contacto, el origen declarado de los recursos y la información de privacidad. No se suscribe pagaré ni se autoriza intermediación en esta simulación.',
-        ):
-            el.append(Paragraph(texto, JUST))
-    el.append(Paragraph('Términos y Condiciones', SUB))
-    texto_tyc = prestamo.tyc_texto or config.terminos_condiciones or ''
-    for parrafo in texto_tyc.split('\n'):
-        if parrafo.strip():
-            el.append(Paragraph(escape(parrafo.strip()), JUST))
-    if prestamo.fecha_tyc:
-        el.append(Spacer(1, 2 * mm))
-        el.append(Paragraph(
-            f'EL CLIENTE aceptó los Términos y Condiciones el {prestamo.fecha_tyc:%d/%m/%Y %H:%M}.', NORMAL))
-    if prestamo.pk and prestamo.cuotas.exists():
-        el.append(Paragraph('Cronograma de pagos', SUB))
-        el.append(_tabla_cronograma(prestamo))
-
-    if prestamo.estado == prestamo.PENDIENTE:
-        from .servicios import generar_cronograma, hoy
-        base = prestamo.fecha_solicitada or hoy()
-        el.append(Paragraph('Cronograma propuesto al '+_fecha(base)+' · revisar al suscribir', SUB))
-        filas = [['Cuota','Vencimiento','Capital','Interés','Total']]
-        for fila in generar_cronograma(prestamo.monto,prestamo.tea,prestamo.plazo_meses,base,
-                                       prestamo.dias_entre_cuotas,mensual=prestamo.mes_calendario):
-            filas.append([fila['numero'],_fecha(fila['fecha_vencimiento']),_soles(fila['capital']),_soles(fila['interes']),_soles(fila['monto'])])
-        el.append(_tabla(filas,[17*mm,38*mm,38*mm,38*mm,38*mm]))
-    el.append(Spacer(1, 12 * mm))
-    firma_gerente = ''
-    g = prestamo.gerente_firmante
-    archivo_firma = prestamo.firma_snapshot if prestamo.firma_snapshot else (g.firma if g and g.firma else None)
-    if archivo_firma:
-        try:
-            archivo_firma.open('rb')
-            firma_bytes = io.BytesIO(archivo_firma.read())
-            archivo_firma.close()
-            firma_gerente = Image(firma_bytes, width=45 * mm, height=18 * mm, kind='proportional')
-        except Exception:
-            firma_gerente = ''
-    firmas = Table([
-        [firma_gerente, ''],
-        ['______________________________', '______________________________'],
-        [f'{g or "Gerente"}', c.nombre_completo],
-        [f'Gerente - Agencia {prestamo.agencia.nombre}', f'{c.tipo_documento} {c.documento}'],
-        [config.nombre_empresa, 'EL CLIENTE'],
-    ], colWidths=[90 * mm, 90 * mm])
-    firmas.setStyle(TableStyle([('ALIGN', (0, 0), (-1, -1), 'CENTER'),
-                                ('FONTSIZE', (0, 0), (-1, -1), 8),
-                                ('VALIGN', (0, 0), (-1, 0), 'BOTTOM')]))
-    el.append(firmas)
-    if prestamo.fecha_firma:
-        el.append(Spacer(1, 3 * mm))
-        el.append(Paragraph(f'Firmado por gerente el {prestamo.fecha_firma:%d/%m/%Y %H:%M}.', CENTRO))
-    return _construir(el)
+    from .expediente import Expediente
+    return Expediente(prestamo, 'contrato').generar()
 
 
 def pdf_cronograma(prestamo):
-    config = Configuracion.obtener()
-    el = _encabezado(config, f'CRONOGRAMA DE PAGOS - {prestamo.codigo}')
-    el.append(_datos_prestamo(prestamo))
-    el.append(Spacer(1, 4 * mm))
-    if prestamo.pagos.filter(prepago=True, anulado=False).exists():
-        el.append(Paragraph('Saldo pendiente después de prepagos · Sin mora', SUB))
-        filas = [['N°', 'Vencimiento', 'Capital', 'Interés', 'Cuota pendiente']]
-        for i in estado_cuenta(prestamo).cuotas:
-            filas.append([i.cuota.numero, _fecha(i.cuota.fecha_vencimiento), _soles(i.capital_pendiente),
-                          _soles(i.interes_pendiente), _soles(i.pendiente)])
-        el.append(_tabla(filas, [12*mm, 38*mm, 40*mm, 40*mm, 42*mm]))
-    else:
-        el.append(_tabla_cronograma(prestamo))
-    el.append(Spacer(1, 4 * mm))
-    el.append(Paragraph(
-        f'Las cuotas no pagadas a su vencimiento generan mora de {prestamo.mora_diaria}% diario sobre el '
-        f'monto vencido. Medios de pago: efectivo en agencia, Yape y transferencia bancaria.', JUST))
-    return _construir(el)
+    from .expediente import Expediente
+    return Expediente(prestamo, 'cronograma').generar()
 
 
 def _qr_imagen(texto, tam):

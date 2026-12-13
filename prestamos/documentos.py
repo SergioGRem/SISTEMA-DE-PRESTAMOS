@@ -10,7 +10,7 @@ from reportlab.platypus import Paragraph, Spacer
 
 from . import finanzas, servicios
 from .models import Configuracion, Prestamo
-from .pdf import _construir, _encabezado, _fecha, _soles, _tabla, NORMAL, SUB
+from .pdf import _construir, _encabezado, _fecha, _soles, NORMAL, SUB
 
 
 DOCUMENTOS = {
@@ -33,7 +33,7 @@ def condiciones(p):
 
 
 def vista_previa(form, tipo):
-    from .pdf import pdf_contrato
+    from .expediente import Expediente
     config = form.config
     datos = form.cleaned_data
     p = Prestamo(
@@ -43,27 +43,13 @@ def vista_previa(form, tipo):
         mes_calendario=config.dias_entre_cuotas == 30, tyc_texto=config.condiciones_vigentes,
         fecha_solicitada=datos.get('fecha_prestamo') or servicios.hoy(config),
     )
-    if tipo == 'contrato':
-        return pdf_contrato(p)
-    if tipo == 'resumen':
-        return crear(p, tipo)
-    inicio, plan, tasa = condiciones(p)
-    el = _encabezado(config, 'CRONOGRAMA PRELIMINAR · BORRADOR')
-    el.append(Paragraph(escape(f'{p.cliente.nombre_completo} · {p.cliente.documento} · {p.agencia}'), SUB))
-    el.append(Paragraph(f'Fecha base {_fecha(inicio)} · TEA {p.tea}% · TCEA estimada {tasa}% · Base 360 sin gastos adicionales.', NORMAL))
-    el.append(Paragraph('Las fechas se confirman al desembolsar. Esta proyección no reserva cupo.', NORMAL))
-    el.append(Spacer(1, 4 * mm))
-    filas = [['N°', 'Vencimiento', 'Saldo inicial', 'Capital', 'Interés', 'Cuota']]
-    for f in plan:
-        filas.append([f['numero'], _fecha(f['fecha_vencimiento']), _soles(f['saldo_inicial']),
-                      _soles(f['capital']), _soles(f['interes']), _soles(f['monto'])])
-    filas.append(['', 'Total', '', _soles(p.monto), _soles(sum(f['interes'] for f in plan)),
-                  _soles(sum(f['monto'] for f in plan))])
-    el.append(_tabla(filas, [12*mm, 32*mm, 34*mm, 33*mm, 31*mm, 34*mm]))
-    return _construir(el)
+    return Expediente(p, tipo).generar()
 
 
 def crear(p, tipo):
+    if tipo == 'resumen':
+        from .expediente import Expediente
+        return Expediente(p, tipo).generar()
     c = p.cliente
     el = _encabezado(Configuracion.obtener(), DOCUMENTOS[tipo])
     def texto(valor):
@@ -75,23 +61,14 @@ def crear(p, tipo):
     if c.empresa:
         texto(f'Representación · {c.nombres} {c.apellido_paterno} {c.apellido_materno} · DNI {c.dni_representante}')
         texto(f'Facultades declaradas · {c.poderes or "Por verificar"}')
-    if tipo in ('resumen', 'solicitud', 'evaluacion'):
+    if tipo in ('solicitud', 'evaluacion'):
         base, plan, tasa = condiciones(p)
         total = sum(f['monto'] for f in plan)
         texto(f'Capital {_soles(p.monto)} · {p.plazo_meses} cuotas · Fecha base {_fecha(base)}')
         texto(f'TEA fija {p.tea}% · TCEA estimada {tasa}% · Primera cuota {_soles(plan[0]["monto"])}')
         texto(f'Intereses {_soles(total - p.monto)} · Total programado {_soles(total)}')
         texto('Simulación en soles sin seguros, comisiones ni gastos. TCEA según fechas efectivas y base anual de 360 días.')
-        if tipo == 'resumen':
-            texto(f'Mora académica {p.mora_diaria}% diario sobre cuota vencida pendiente. El abono suspende la mora del préstamo desde el día siguiente hasta fin de mes.')
-            texto('El adelanto cubre cuotas programadas. El prepago cubre lo exigible e interés devengado y reduce capital desde el último vencimiento, sin penalidad en esta simulación.')
-            texto('Plan original estimado antes de prepagos. La entrega se documenta por separado. Conserve el contrato y su copia del cronograma.')
-            filas = [['N°', 'Vencimiento', 'Capital', 'Interés', 'Cuota']]
-            for f in plan:
-                filas.append([f['numero'], _fecha(f['fecha_vencimiento']), _soles(f['capital']),
-                              _soles(f['interes']), _soles(f['monto'])])
-            el.append(_tabla(filas, [14*mm, 38*mm, 40*mm, 40*mm, 40*mm]))
-        elif tipo == 'evaluacion':
+        if tipo == 'evaluacion':
             texto(f'Actividad · {c.actividad or "Por declarar"}')
             texto(f'Origen · {c.origen_ingresos or "Por declarar"}')
             if c.margen is not None:
@@ -138,8 +115,8 @@ def crear(p, tipo):
         texto('Según la cartera académica, el préstamo identificado en esta constancia tiene saldo cero a la fecha indicada. El documento se refiere únicamente a esta operación.')
         texto('Verificar vigencia ante una eventual anulación del último pago.')
     el.append(Spacer(1, 10*mm))
-    texto('______________________________                         ______________________________')
-    texto('Titular o representante                                                Responsable de la sede')
+    from .expediente import firmas
+    el.append(firmas(p))
     return _construir(el)
 
 
