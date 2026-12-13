@@ -119,7 +119,8 @@ def filtrar_prestamos(request):
     elif estado == 'MOROSO':
         qs = qs.filter(estado=Prestamo.ACTIVO).filter(vencida).distinct()
     elif estado in ('PENDIENTE', 'DESEMBOLSO'):
-        qs = qs.filter(estado=Prestamo.PENDIENTE, fecha_firma__isnull=(estado == 'PENDIENTE'))
+        qs = qs.filter(estado=Prestamo.PENDIENTE)
+        qs = qs.filter(ejemplar_firmado__isnull=(estado == 'PENDIENTE'))
     elif estado != 'TODOS':
         qs = qs.filter(estado=estado)
 
@@ -302,8 +303,8 @@ def prestamo_nuevo(request):
         except ValidationError as e:
             _error(request, e)
         else:
-            messages.success(request, f'Préstamo {p.codigo} registrado. Queda pendiente de la firma del '
-                                  f'gerente y la posterior entrega en caja.')
+            messages.success(request, f'Préstamo {p.codigo} registrado. Imprima el contrato, recoja la firma '
+                                  'del cliente y cargue el ejemplar para habilitar el desembolso.')
             return redirect('prestamo_detalle', p.pk)
     return render(request, 'prestamos/prestamo_form.html', {'form': form})
 
@@ -338,14 +339,22 @@ def prestamo_detalle(request, pk):
         msg = sv.mensaje_cuota(info.cuota, info.total_pendiente, tipo, Configuracion.obtener())
         wa = f'https://wa.me/51{p.cliente.celular}?text={quote(msg)}'
     observado = local and adjunto_observado(p)
+    revision_empresa = sv.requiere_revision_empresa(p)
     return render(request, 'prestamos/prestamo_detalle.html', {
         'observado': observado,
         'puede_corregir': observado and p.fecha_firma and p.registrado_por_id != u.pk and (es_gerente_agencia or u.es_admin),
         'p': p, 'ec': ec, 'local': local, 'documentos': documentos,
-        'revision_empresa': sv.requiere_revision_empresa(p),
+        'revision_empresa': revision_empresa,
         'pagos': p.pagos.select_related('usuario', 'agencia') if local else p.pagos.filter(agencia_id=u.agencia_id),
-        'puede_firmar': p.estado == Prestamo.PENDIENTE and not p.fecha_firma and p.registrado_por_id != u.pk and (es_gerente_agencia or u.es_admin),
-        'puede_entregar': not observado and p.estado == Prestamo.PENDIENTE and p.fecha_firma and u.rol == Usuario.CAJERO and u.agencia_id == p.agencia_id and getattr(settings, 'YAPE_DEMO', False),
+        'puede_subir_ejemplar': (not revision_empresa and not observado and p.estado == Prestamo.PENDIENTE
+                                 and not p.ejemplar_firmado and p.firma_snapshot
+                                 and u.rol == Usuario.CAJERO and u.agencia_id == p.agencia_id),
+        'puede_generar_contrato': (not revision_empresa and p.estado == Prestamo.PENDIENTE
+                                   and not p.contrato_archivado and u.rol == Usuario.CAJERO
+                                   and u.agencia_id == p.agencia_id),
+        'puede_entregar': (not observado and p.estado == Prestamo.PENDIENTE and p.fecha_firma
+                           and p.ejemplar_firmado and u.rol == Usuario.CAJERO
+                           and u.agencia_id == p.agencia_id and getattr(settings, 'YAPE_DEMO', False)),
         'puede_rechazar': p.estado == Prestamo.PENDIENTE and (es_gerente_agencia or u.es_admin),
         'puede_judicial': ec is not None and (es_gerente_agencia or u.es_admin)
         and sv.puede_enviar_judicial(ec),
@@ -369,8 +378,26 @@ def prestamo_firmar(request, pk):
             sv.corregir_ejemplar(p, request.user, datos)
             messages.success(request, 'Ejemplar actualizado. Se conservó el adjunto anterior en el expediente.')
         else:
-            sv.firmar_prestamo(p, request.user, datos)
-            messages.success(request, 'Contrato firmado. Pendiente de desembolso en caja.')
+            raise ValidationError('La firma de la empresa ya está incorporada. El cajero debe cargar el ejemplar firmado por el cliente.')
+    except ValidationError as e:
+        _error(request, e)
+    return redirect('prestamo_detalle', pk)
+
+
+@require_POST
+@rol_requerido(Usuario.CAJERO)
+def prestamo_subir_ejemplar(request, pk):
+    p = get_object_or_404(Prestamo, pk=pk, agencia_id=request.user.agencia_id)
+    archivo = request.FILES.get('ejemplar')
+    try:
+        if not archivo:
+            raise ValidationError('Seleccione el PDF del contrato firmado por el cliente.')
+        if archivo.size > 8 * 1024 * 1024:
+            raise ValidationError('El ejemplar firmado supera 8 MB.')
+        if request.POST.get('firmas_revisadas') != 'si':
+            raise ValidationError('Confirme que el contrato corresponde a este préstamo y que la firma del cliente es legible.')
+        sv.registrar_ejemplar_cliente(p, request.user, archivo.read())
+        messages.success(request, 'Contrato firmado por el cliente y adjuntado al expediente. Ya puede registrar el desembolso.')
     except ValidationError as e:
         _error(request, e)
     return redirect('prestamo_detalle', pk)
@@ -450,6 +477,13 @@ def contrato_pdf(request, pk):
     p = get_object_or_404(Prestamo.objects.select_related('cliente', 'agencia', 'gerente_firmante'), pk=pk)
     if not request.user.es_admin and p.agencia_id != request.user.agencia_id:
         return error_403(request)
+    if (p.estado == Prestamo.PENDIENTE and not p.contrato_archivado
+            and not p.ejemplar_firmado and not sv.requiere_revision_empresa(p)):
+        try:
+            p = sv.preparar_contrato_empresa(p, actor=request.user)
+        except ValidationError as e:
+            _error(request, e)
+            return redirect('prestamo_detalle', pk)
     if p.ejemplar_firmado and not adjunto_observado(p) and request.GET.get('copia') != '1':
         resp = HttpResponse(bytes(p.ejemplar_firmado), content_type='application/octet-stream')
         resp['Cache-Control'] = 'private, no-store'

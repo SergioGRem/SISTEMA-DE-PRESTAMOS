@@ -95,7 +95,7 @@ def firmas(p, contrato=False):
     doc = c.dni_representante if c.empresa else c.dni
     g = p.gerente_firmante
     imagen = ''
-    if contrato and p.fecha_firma and p.firma_snapshot:
+    if p.firma_snapshot:
         try:
             with p.firma_snapshot.open('rb') as f:
                 imagen = Image(io.BytesIO(f.read()), width=134, height=44, kind='proportional')
@@ -131,8 +131,8 @@ class Expediente:
                      'siguiente al abono hasta fin de mes y se reanuda el primer día del mes siguiente sobre el saldo pendiente.')
         self.demo = getattr(settings, 'YAPE_DEMO', False)
         self.estado = ('BORRADOR' if not p.pk else 'RECHAZADO' if p.estado == p.RECHAZADO else
-                       'EN REVISIÓN' if not p.fecha_firma and p.estado == p.PENDIENTE else
-                       'APROBADO' if p.estado == p.PENDIENTE else 'EXPEDIENTE')
+                       'PENDIENTE DE FIRMA DEL CLIENTE' if p.estado == p.PENDIENTE and not p.ejemplar_firmado else
+                       'PENDIENTE DE DESEMBOLSO' if p.estado == p.PENDIENTE else 'EXPEDIENTE')
         self.titulo = TITULOS[tipo]
 
     def pagina(self, canvas, doc):
@@ -245,7 +245,7 @@ class Expediente:
         if p.fecha_tyc:
             cierre.append(par(f'Aceptación de condiciones registrada el {hora(p.fecha_tyc)}.', 9, GRIS))
         if p.fecha_firma:
-            cierre.append(par(f'Aprobación registrada el {hora(p.fecha_firma)}. Consulte el ejemplar suscrito por ambas partes.', 9, GRIS))
+            cierre.append(par(f'Ejemplar suscrito por el cliente recibido el {hora(p.fecha_firma)}.', 9, GRIS))
         cierre += [par('Las partes revisan el contrato, la hoja resumen y el cronograma antes de suscribir dos ejemplares, uno para cada parte.', 9.5),
                    Spacer(1, 10), fuerte(f'{p.agencia}, ______ de ________________________ de 20______', 9),
                    Spacer(1, 12), firmas(p, True)]

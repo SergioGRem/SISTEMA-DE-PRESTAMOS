@@ -1,4 +1,4 @@
-"""Contrato Castillo. La página con firma preimpresa permanece en el modelo privado."""
+"""Contrato de mutuo y registro de sus ejemplares suscritos."""
 import hashlib
 import io
 import re
@@ -7,6 +7,7 @@ from pathlib import Path
 
 from django.core.exceptions import ValidationError
 from pypdf import PdfReader, PdfWriter
+from reportlab.lib.utils import ImageReader
 from reportlab.pdfbase.pdfmetrics import stringWidth
 from reportlab.pdfgen.canvas import Canvas
 
@@ -30,14 +31,17 @@ def validar_ejemplar(p, archivo):
             raise ValidationError('Adjunte un PDF sin contraseña.')
         if castillo and len(pdf.pages) != 3:
             raise ValidationError('El contrato de Préstamos Castillo debe contener exactamente tres páginas.')
-        paginas = [' '.join(unicodedata.normalize('NFKC', pg.extract_text()).upper().split())
+        paginas = [' '.join(unicodedata.normalize('NFKC', pg.extract_text() or '').upper().split())
                    for pg in pdf.pages]
     except ValidationError:
         raise
     except Exception as exc:
         raise ValidationError('No se pudo leer el PDF. Revise el archivo adjunto.') from exc
+    if castillo and len(pdf.pages) == 3 and all(getattr(pg, 'images', []) for pg in pdf.pages):
+        # Los ejemplares fotografiados o escaneados se aceptan tras la confirmación visual del cajero.
+        return
     if not paginas or not any(paginas):
-        raise ValidationError('Se requiere un PDF con texto legible. Si es un escaneo, aplique reconocimiento de texto.')
+        raise ValidationError('El PDF debe tener texto legible o ser un escaneo completo de las tres páginas.')
     if castillo and ('CONTRATO DE MUTUO DINERARIO' not in paginas[0] or
                      'CLÁUSULA SEXTA' not in paginas[1] or 'GERENTE GENERAL' not in paginas[2]):
         raise ValidationError('Revise el contenido y el orden de las tres páginas del contrato.')
@@ -68,11 +72,25 @@ def contrato_castillo(p):
         identidad += f' Representante {cliente.nombres} {cliente.apellido_paterno} {cliente.apellido_materno}, DNI {dni}.'
     paginas = list(doc.pages)
     etiqueta = 'BORRADOR' if not p.pk else 'COPIA SIN FIRMAS'
-    if p.pk and p.estado == p.PENDIENTE and MODELO_PRIVADO.is_file():
+    if p.pk and p.firma_snapshot:
+        etiqueta = 'FIRMA DE LA EMPRESA'
+    elif p.pk and p.estado == p.PENDIENTE and MODELO_PRIVADO.is_file():
         original = MODELO_PRIVADO.read_bytes()
         if hashlib.sha256(original).hexdigest() == HUELLA_PRIVADA:
             paginas[2] = PdfReader(io.BytesIO(original)).pages[2]
-            etiqueta = 'FIRMA PREIMPRESA DEL PRESTAMISTA'
+            etiqueta = 'FIRMA DE LA EMPRESA'
+    if p.pk and p.firma_snapshot:
+        try:
+            with p.firma_snapshot.open('rb') as archivo_firma:
+                imagen_firma = ImageReader(io.BytesIO(archivo_firma.read()))
+            firma_pdf = io.BytesIO()
+            firma_canvas = Canvas(firma_pdf, pagesize=(596, 842))
+            firma_canvas.drawImage(imagen_firma, 345, 161, width=150, height=48,
+                                  preserveAspectRatio=True, anchor='c', mask='auto')
+            firma_canvas.save()
+            paginas[2].merge_page(PdfReader(firma_pdf).pages[0])
+        except Exception as exc:
+            raise ValidationError('No se pudo incorporar la firma autorizada de la empresa al contrato.') from exc
     datos = io.BytesIO()
     hoja = Canvas(datos, pagesize=(596, 842))
 

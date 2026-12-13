@@ -16,19 +16,29 @@
     {% if puede_pagar and caja_propia %}<a class="btn btn-primary fw-semibold" href="{% url 'pago_nuevo' p.pk %}"><i class="bi bi-cash-coin me-1"></i>Registrar pago</a>{% endif %}
     {% if local %}
     {% if p.ejemplar_firmado and not observado %}<a class="btn btn-outline-dark" href="{% url 'contrato_pdf' p.pk %}">Descargar contrato firmado</a>{% endif %}
-    <a class="btn btn-outline-dark" target="_blank" href="{% url 'contrato_pdf' p.pk %}?copia=1"><i class="bi bi-file-earmark-pdf me-1"></i>{% if p.ejemplar_firmado %}Copia del contrato{% elif p.estado == "PENDIENTE" and not p.fecha_firma %}Contrato para firma{% else %}Contrato PDF{% endif %}</a>
+    <a class="btn btn-outline-dark" target="_blank" href="{% url 'contrato_pdf' p.pk %}?copia=1"><i class="bi bi-file-earmark-pdf me-1"></i>{% if p.ejemplar_firmado %}Copia del contrato{% elif p.estado == "PENDIENTE" and p.firma_snapshot %}Contrato con firma de la empresa{% elif p.estado == "PENDIENTE" %}Preparar contrato{% else %}Contrato PDF{% endif %}</a>
     {% if ec or p.estado == "PENDIENTE" %}<a class="btn btn-outline-secondary" target="_blank" href="{% url 'cronograma_pdf' p.pk %}"><i class="bi bi-table me-1"></i>Cronograma PDF</a>{% endif %}
     {% if whatsapp %}<a class="btn btn-success" target="_blank" href="{{ whatsapp }}"><i class="bi bi-whatsapp me-1"></i>Recordar cuota</a>{% endif %}
     {% endif %}
-    {% if puede_firmar and not revision_empresa or puede_corregir %}
+    {% if puede_generar_contrato %}<a class="btn btn-warning fw-semibold" target="_blank" href="{% url 'contrato_pdf' p.pk %}"><i class="bi bi-file-earmark-pdf me-1"></i>Preparar contrato para imprimir</a>{% endif %}
+    {% if puede_corregir %}
       <form method="post" enctype="multipart/form-data" action="{% url 'prestamo_firmar' p.pk %}"
-            data-confirm-title="{% if puede_corregir %}Corregir adjunto{% else %}Aprobar y firmar contrato{% endif %}"
-            data-confirm="{% if puede_corregir %}¿Actualizar el ejemplar de {{ p.codigo }} y conservar el anterior?{% else %}¿Confirma la firma de {{ p.codigo }} por {{ p.monto|soles }}? La entrega se registra después en caja.{% endif %}">{% csrf_token %}
-        {% if puede_corregir %}<input type="hidden" name="corregir" value="si">{% endif %}
-        <p class="small">Adjunte el contrato completo de {{ p.codigo }} en un PDF de hasta 8 MB con texto seleccionable. Si está escaneado, aplique reconocimiento de texto.</p>
-        <label class="d-block small">Ejemplar completo firmado por ambas partes (PDF)<input type="file" class="form-control" name="ejemplar" accept="application/pdf" required></label>
-        <label class="d-block small my-2"><input type="checkbox" name="firmas_revisadas" value="si" required> He revisado el documento y las firmas del cliente y del prestamista.</label>
-        <button class="btn btn-warning fw-semibold">{% if puede_corregir %}Corregir ejemplar firmado{% else %}Aprobar y firmar{% endif %}</button></form>
+            data-confirm-title="Corregir adjunto"
+            data-confirm="¿Actualizar el ejemplar de {{ p.codigo }} y conservar el anterior?">{% csrf_token %}
+        <input type="hidden" name="corregir" value="si">
+        <p class="small">Adjunte el contrato completo en PDF de hasta 8 MB. Se conservará el ejemplar anterior.</p>
+        <label class="d-block small">Nuevo ejemplar firmado (PDF)<input type="file" class="form-control" name="ejemplar" accept="application/pdf" required></label>
+        <label class="d-block small my-2"><input type="checkbox" name="firmas_revisadas" value="si" required> He revisado el documento y la firma del cliente.</label>
+        <button class="btn btn-warning fw-semibold">Corregir ejemplar firmado</button></form>
+    {% endif %}
+    {% if puede_subir_ejemplar %}
+      <form method="post" enctype="multipart/form-data" action="{% url 'prestamo_subir_ejemplar' p.pk %}" class="card border-warning p-3 w-100" data-confirm-title="Registrar contrato firmado" data-confirm="¿Confirmas que el cliente firmó el contrato impreso para {{ p.codigo }} y que vas a guardar ese ejemplar en el expediente?">{% csrf_token %}
+        <h6 class="fw-bold mb-1"><i class="bi bi-file-earmark-check me-1"></i>Contrato firmado por el cliente</h6>
+        <p class="small text-muted mb-2">La firma autorizada de la empresa ya está en el contrato. Después de que el cliente firme las hojas impresas, suba aquí el PDF completo para habilitar el desembolso.</p>
+        <label class="small">Ejemplar firmado (PDF, máximo 8 MB)<input type="file" class="form-control" name="ejemplar" accept="application/pdf" required></label>
+        <label class="small my-2"><input type="checkbox" name="firmas_revisadas" value="si" required> Confirmo que el PDF corresponde a este préstamo y que la firma del cliente está visible.</label>
+        <button class="btn btn-primary fw-semibold"><i class="bi bi-upload me-1"></i>Guardar contrato y habilitar desembolso</button>
+      </form>
     {% endif %}
     {% if puede_entregar and not caja_propia or puede_pagar and not caja_propia and user.rol == 'CAJERO' %}
       <a class="btn btn-outline-secondary" href="{% url 'fondos' %}">Revisar apertura de caja</a>
@@ -74,7 +84,7 @@
       <dt class="col-6">Fecha desembolso</dt><dd class="col-6">{{ p.fecha_prestamo|date:"d/m/Y"|default:"Pendiente" }}</dd>
       <dt class="col-6">Penalidad mora</dt><dd class="col-6">{{ p.mora_diaria }}% diario</dd>
       <dt class="col-6">Registrado por</dt><dd class="col-6">{{ p.registrado_por }}</dd>
-      <dt class="col-6">Firmado por</dt><dd class="col-6">{{ p.gerente_firmante|default:"-" }}</dd>
+      <dt class="col-6">Representante de la empresa</dt><dd class="col-6">{{ p.gerente_firmante|default:"-" }}</dd>
       <dt class="col-6">TyC aceptados</dt><dd class="col-6">{{ p.fecha_tyc|date:"d/m/Y H:i" }}</dd>
     </dl>
   </div></div>
@@ -101,8 +111,8 @@
   <div class="col-md-6 col-xl-4"><div class="card p-3 h-100 border-danger"><h6 class="text-danger fw-bold">Solicitud Rechazada</h6><p class="small mb-0">{{ p.motivo_rechazo }}</p></div></div>
   {% elif p.estado == 'PENDIENTE' %}
   <div class="col-md-6 col-xl-4"><div class="card p-3 h-100 border-warning bg-warning bg-opacity-10">
-    <h6 class="fw-bold">{% if p.fecha_firma %}Contrato firmado · Pendiente de desembolso{% else %}Pendiente de firma{% endif %}</h6>
-    <p class="small mb-0">El cronograma se activa cuando el cajero responsable de {{ p.agencia }} confirma la entrega. El cupo ya está reservado.</p>
+    <h6 class="fw-bold">{% if p.ejemplar_firmado and p.fecha_firma %}Contrato firmado · Pendiente de desembolso{% else %}Pendiente de firma del cliente{% endif %}</h6>
+    <p class="small mb-0">{% if p.ejemplar_firmado and p.fecha_firma %}El cajero de {{ p.agencia }} puede registrar la entrega. El cronograma se activa al confirmar el desembolso.{% else %}La firma autorizada de la empresa está incorporada. El cajero imprime el contrato, recoge la firma del cliente y adjunta el ejemplar para continuar.{% endif %} El cupo ya está reservado.</p>
   </div></div>
   {% endif %}
 </div>

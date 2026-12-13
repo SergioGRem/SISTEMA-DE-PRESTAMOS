@@ -214,7 +214,7 @@ class Prestamo(models.Model):
     JUDICIAL = 'JUDICIAL'
     RECHAZADO = 'RECHAZADO'
     ESTADOS = [
-        (PENDIENTE, 'Pendiente de firma'),
+        (PENDIENTE, 'Pendiente de firma del cliente'),
         (ACTIVO, 'Vigente'),
         (PAGADO, 'Pagado'),
         (JUDICIAL, 'Judicial'),
@@ -232,7 +232,7 @@ class Prestamo(models.Model):
     plazo_meses = models.PositiveIntegerField()
     dias_entre_cuotas = models.PositiveIntegerField(default=30)
     fecha_prestamo = models.DateField(null=True, blank=True,
-                                      help_text='Fecha de desembolso (se fija al firmar).')
+                                      help_text='Fecha de entrega efectiva del dinero.')
     fecha_solicitada = models.DateField(null=True, blank=True,
                                         help_text='Solo modo pruebas: fecha de préstamo deseada.')
     mes_calendario = models.BooleanField(default=False)
@@ -255,11 +255,15 @@ class Prestamo(models.Model):
     fecha_registro = models.DateTimeField(auto_now_add=True)
 
     gerente_firmante = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
-                                         on_delete=models.PROTECT, related_name='prestamos_firmados')
-    fecha_firma = models.DateTimeField(null=True, blank=True)
+                                         on_delete=models.PROTECT, related_name='prestamos_firmados',
+                                         help_text='Representante cuya firma autorizada aparece en el contrato.')
+    fecha_firma = models.DateTimeField(
+        null=True, blank=True,
+        help_text='Fecha en que el cajero registra el ejemplar suscrito por el cliente.',
+    )
     firma_snapshot = models.ImageField(
         upload_to='firmas_contratos/', null=True, blank=True,
-        help_text='Copia congelada de la firma del gerente al momento de firmar.',
+        help_text='Copia congelada de la firma autorizada de la empresa incorporada al contrato.',
     )
 
     fecha_judicial = models.DateField(null=True, blank=True)
@@ -270,8 +274,10 @@ class Prestamo(models.Model):
 
     @property
     def estado_visible(self):
-        if self.estado == self.PENDIENTE and self.fecha_firma:
-            return 'Pendiente de desembolso'
+        if self.estado == self.PENDIENTE:
+            if self.ejemplar_firmado and self.fecha_firma:
+                return 'Pendiente de desembolso'
+            return 'Pendiente de firma del cliente'
         return self.get_estado_display()
 
     class Meta:

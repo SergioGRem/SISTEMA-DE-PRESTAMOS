@@ -16,7 +16,8 @@ from django.db import transaction
 from django.utils import timezone
 
 from .auditoria import registrar_evento
-from .models import Agencia, AvisoYape, JornadaCaja, Cliente, Configuracion, Cuota, DetallePago, Notificacion, Pago, Prestamo
+from .models import (Agencia, AvisoYape, JornadaCaja, Cliente, Configuracion, Cuota,
+                     DetallePago, Notificacion, Pago, Prestamo, Usuario)
 from .validadores import (BANCOS_VALIDOS, MAX_VUELTO_EFECTIVO, validar_operacion_transferencia,
                           validar_operacion_yape)
 
@@ -332,6 +333,74 @@ def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitad
     )
     registrar_evento('PRESTAMO_CREADO', usuario=usuario, agencia=agencia, entidad='Prestamo',
                      referencia=p.codigo, detalle=f'Cliente {cliente.dni}, monto S/ {p.monto}, {plazo} meses.')
+    preparar_contrato_empresa(p, actor=usuario)
+    return p
+
+
+def _firmante_empresa_autorizado():
+    firmantes = Usuario.objects.filter(rol=Usuario.ADMIN, is_active=True).exclude(firma='')
+    if firmantes.count() != 1:
+        raise ValidationError('Debe existir una sola firma autorizada de la empresa en el usuario administrador.')
+    return firmantes.get()
+
+
+@transaction.atomic
+def preparar_contrato_empresa(prestamo, actor=None):
+    """Aplica la firma institucional autorizada y congela el ejemplar que se entrega al cliente."""
+    p = Prestamo.objects.select_for_update().select_related('cliente', 'agencia').get(pk=prestamo.pk)
+    if p.estado != Prestamo.PENDIENTE:
+        raise ValidationError('Solo se puede preparar el contrato de una solicitud pendiente.')
+    if requiere_revision_empresa(p):
+        raise ValidationError('Primero registre la aceptación del cliente para el contrato vigente.')
+    if p.firma_snapshot and p.contrato_archivado:
+        return p
+    if not p.firma_snapshot:
+        firmante = _firmante_empresa_autorizado()
+        try:
+            with firmante.firma.open('rb') as archivo:
+                firma = archivo.read()
+        except Exception as exc:
+            raise ValidationError('No se pudo cargar la firma autorizada de la empresa.') from exc
+        if not firma:
+            raise ValidationError('El administrador debe cargar la firma autorizada de la empresa.')
+        p.gerente_firmante = firmante
+        p.firma_snapshot.save(f'contrato_{p.codigo}.png', ContentFile(firma), save=False)
+        p.save(update_fields=['gerente_firmante', 'firma_snapshot'])
+    if not p.contrato_archivado:
+        from .pdf import pdf_contrato
+        p.contrato_archivado = pdf_contrato(p)
+        p.save(update_fields=['contrato_archivado'])
+    if actor:
+        registrar_evento('CONTRATO_PREPARADO', usuario=actor, agencia=p.agencia,
+                         entidad='Prestamo', referencia=p.codigo,
+                         detalle='Contrato congelado con la firma institucional autorizada; pendiente de firma del cliente.')
+    return p
+
+
+@transaction.atomic
+def registrar_ejemplar_cliente(prestamo, cajero, archivo):
+    """Registra el contrato físico firmado por el cliente y lo deja listo para caja."""
+    p = Prestamo.objects.select_for_update().select_related('agencia').get(pk=prestamo.pk)
+    if p.estado != Prestamo.PENDIENTE:
+        raise ValidationError('Solo se reciben contratos de solicitudes pendientes.')
+    if cajero.rol != Usuario.CAJERO or cajero.agencia_id != p.agencia_id:
+        raise ValidationError('El cajero debe pertenecer a la agencia del préstamo.')
+    if not p.firma_snapshot or not p.contrato_archivado:
+        raise ValidationError('Primero descargue el contrato con la firma de la empresa.')
+    if p.ejemplar_firmado:
+        raise ValidationError('Ya existe un ejemplar firmado para esta solicitud.')
+    if not archivo or len(archivo) > 8 * 1024 * 1024:
+        raise ValidationError('Adjunte el contrato firmado en PDF de hasta 8 MB.')
+    from .mutuo import validar_ejemplar
+    validar_ejemplar(p, archivo)
+    if archivo == p.contrato_archivado:
+        raise ValidationError('Adjunte el ejemplar firmado por el cliente, no el contrato en blanco.')
+    p.ejemplar_firmado = archivo
+    p.fecha_firma = timezone.now()
+    p.save(update_fields=['ejemplar_firmado', 'fecha_firma'])
+    registrar_evento('CONTRATO_CLIENTE_FIRMADO', usuario=cajero, agencia=p.agencia,
+                     entidad='Prestamo', referencia=p.codigo,
+                     detalle='El cajero cargó el ejemplar suscrito por el cliente; listo para desembolso.')
     return p
 
 

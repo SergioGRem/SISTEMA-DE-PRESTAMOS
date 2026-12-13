@@ -15,8 +15,8 @@ def sistema(request):
     if not u.es_admin:
         qs = qs.filter(agencia_id=u.agencia_id)
     pendientes = qs.aggregate(
-        firmas=Count('pk', filter=Q(fecha_firma__isnull=True)),
-        desembolsos=Count('pk', filter=Q(fecha_firma__isnull=False)),
+        contratos=Count('pk', filter=Q(ejemplar_firmado__isnull=True, firma_snapshot__isnull=False)),
+        desembolsos=Count('pk', filter=Q(fecha_firma__isnull=False, ejemplar_firmado__isnull=False)),
     )
     return {
         'config': config,
@@ -24,6 +24,6 @@ def sistema(request):
         'fecha_sistema': hoy(config),
         'caja_propia': u.rol == Usuario.CAJERO and JornadaCaja.objects.filter(
             responsable=u, agencia_id=u.agencia_id, fecha=hoy(config), rendido__isnull=True).exists(),
-        'pendientes_firma': pendientes['firmas'] if u.es_gerente or u.es_admin else 0,
+        'pendientes_contrato': pendientes['contratos'] if u.rol == Usuario.CAJERO else 0,
         'pendientes_desembolso': pendientes['desembolsos'],
     }

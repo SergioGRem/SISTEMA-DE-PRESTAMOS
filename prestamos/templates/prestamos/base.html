@@ -99,9 +99,9 @@
           <li class="nav-item"><a class="nav-link" href="{% url 'caja_diaria' %}"><i class="bi bi-cash-coin me-1"></i>Caja diaria</a></li>
           <li class="nav-item"><a class="nav-link" href="{% url 'avisos' %}"><i class="bi bi-bell me-1"></i>Avisos</a></li>
           <li class="nav-item"><a class="nav-link" href="{% url 'gestiones' %}">Atención</a></li>
-          {% if pendientes_firma %}
+          {% if pendientes_contrato %}
             <li class="nav-item"><a class="nav-link text-warning fw-semibold" href="{% url 'inicio' %}?estado=PENDIENTE">
-              <i class="bi bi-pen me-1"></i>Por firmar <span class="badge bg-warning text-dark ms-1">{{ pendientes_firma }}</span></a></li>
+              <i class="bi bi-file-earmark-arrow-up me-1"></i>Contratos por subir <span class="badge bg-warning text-dark ms-1">{{ pendientes_contrato }}</span></a></li>
           {% endif %}
           {% if pendientes_desembolso %}
             <li class="nav-item"><a class="nav-link text-info fw-semibold" href="{% url 'inicio' %}?estado=DESEMBOLSO">

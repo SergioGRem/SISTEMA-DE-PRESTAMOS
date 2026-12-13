@@ -430,7 +430,7 @@ class BuscarForm(BootstrapMixin, forms.Form):
         ('', 'Vigentes del mes + morosos'),
         ('MOROSO', 'Solo morosos'),
         ('ACTIVO', 'Todos los vigentes'),
-        ('PENDIENTE', 'Pendientes de firma'),
+        ('PENDIENTE', 'Contratos pendientes de firma del cliente'),
         ('DESEMBOLSO', 'Pendientes de desembolso'),
         ('PAGADO', 'Pagados'),
         ('JUDICIAL', 'Judiciales'),
