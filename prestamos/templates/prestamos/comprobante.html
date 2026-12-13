@@ -12,7 +12,7 @@
   <div class="card p-4">
     <div class="text-center">
       <h5 class="mb-0">{{ config.nombre_empresa }}</h5>
-      <div class="small">RUC {{ config.ruc }} · Agencia {{ pago.agencia }}</div>
+      <div class="small">RUC {{ config.ruc }} · Cobro en {{ pago.agencia }} · Préstamo de {{ pago.prestamo.agencia }}</div>
       <h6 class="mt-3 mb-0">CONSTANCIA DE COBRANZA</h6>
       <div class="fw-bold">{{ pago.numero_comprobante }}</div>
       {% if pago.anulado %}<span class="badge bg-danger mt-1">COMPROBANTE ANULADO</span>{% endif %}

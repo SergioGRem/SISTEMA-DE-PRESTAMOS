@@ -7,7 +7,7 @@
     <h4 class="mb-0 fw-bold"><i class="bi bi-cash-coin text-primary me-2"></i>Arqueo / Cierre de Caja Diario
       <span class="text-muted fw-normal fs-6">· {% if agencia_sel %}Sede {{ agencia_sel }}{% else %}Consolidado 5 Agencias{% endif %} · {{ fecha|date:"d/m/Y" }}</span>
     </h4>
-    <div class="small text-muted">Cobros vigentes del día. El efectivo esperado incluye además el fondo inicial, las entradas y los retiros.</div>
+    <div class="small text-muted">El efectivo esperado suma el fondo inicial, las entradas y los cobros en efectivo, y descuenta los retiros y desembolsos.</div>
   </div>
   <a class="btn btn-outline-dark no-print" target="_blank"
      href="{% url 'caja_diaria_pdf' %}?fecha={{ fecha|date:'Y-m-d' }}{% if agencia_sel %}&agencia={{ agencia_sel.pk }}{% endif %}">
@@ -15,6 +15,7 @@
   </a>
 </div>
 
+{% if agencia_sel %}{% include 'prestamos/_estado_caja.html' %}{% endif %}
 <div class="mb-3">{% if agencia_sel %}<a class="btn btn-primary" href="{% url 'jornada' agencia_sel.pk %}">Apertura y cierre de hoy · {{ agencia_sel }}</a>{% elif user.es_admin %}{% for ag in agencias %}<a class="btn btn-outline-primary btn-sm" href="{% url 'jornada' ag.pk %}">Caja {{ ag }}</a> {% endfor %}{% endif %}</div>
 <form class="card card-body mb-3 no-print py-3" method="get">
   <div class="row g-2 align-items-end">
@@ -83,13 +84,13 @@
 <div class="card overflow-hidden">
   <div class="card-header bg-white py-2"><b><i class="bi bi-list-check me-1"></i>Comprobantes Emitidos en el Día</b></div>
   <div class="table-responsive"><table class="table table-sm mb-0 align-middle">
-    <thead class="table-dark"><tr><th>Hora</th><th>Comprobante</th><th>Agencia</th><th>Préstamo</th><th>Cliente</th><th>Medio / Operación</th><th>Cajero</th><th class="text-end">Monto</th><th>Estado</th></tr></thead>
+    <thead class="table-dark"><tr><th>Hora</th><th>Comprobante</th><th>Sede de cobro</th><th>Préstamo y sede de origen</th><th>Cliente</th><th>Medio / Operación</th><th>Cajero</th><th class="text-end">Monto</th><th>Estado</th></tr></thead>
     <tbody>{% for pg in pagos %}
       <tr class="{% if pg.anulado %}text-decoration-line-through text-muted{% endif %}">
         <td>{{ pg.fecha_hora_registro|date:"H:i" }}</td>
         <td><a class="fw-semibold" href="{% url 'comprobante' pg.pk %}">{{ pg.numero_comprobante }}</a></td>
         <td>{{ pg.agencia }}</td>
-        <td><a href="{% url 'prestamo_detalle' pg.prestamo.pk %}">{{ pg.prestamo.codigo }}</a></td>
+        <td><a href="{% url 'prestamo_detalle' pg.prestamo.pk %}">{{ pg.prestamo.codigo }}</a> · {{ pg.prestamo.agencia }}</td>
         <td>{{ pg.prestamo.cliente.nombre_completo }}</td>
         <td>{{ pg.get_medio_display }}{% if pg.numero_operacion %} · {{ pg.banco }} {{ pg.numero_operacion }}{% endif %}</td>
         <td>{{ pg.usuario }}</td>

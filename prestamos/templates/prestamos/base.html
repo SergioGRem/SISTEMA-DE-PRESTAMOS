@@ -39,15 +39,7 @@
       color: #fff;
       background: rgba(255,255,255,.1);
     }
-    .banner-pruebas {
-      background: repeating-linear-gradient(45deg,#f59e0b,#f59e0b 12px,#fbbf24 12px,#fbbf24 24px);
-      color: #111827;
-      font-weight: 700;
-      font-size: .85rem;
-      text-align: center;
-      padding: 6px 12px;
-      border-bottom: 1px solid rgba(0,0,0,.12);
-    }
+
     /* Regla estricta del profesor: colores de estado en lista y cronograma */
     tr.fila-roja > td { color: #991b1b !important; background: #fee2e2 !important; font-weight: 600; border-bottom-color: #fecaca !important; }
     tr.fila-amarilla > td { color: #713f12 !important; background: #fef08a !important; font-weight: 600; border-bottom-color: #fde047 !important; }
@@ -91,12 +83,6 @@
 </head>
 <body>
 {% if user.is_authenticated %}
-  {% if config.modo_pruebas %}
-    <div class="banner-pruebas no-print">
-      <i class="bi bi-cone-striped me-1"></i> MODO PRUEBAS ACTIVO — Monto mínimo S/ {{ config.monto_minimo_pruebas }} · Fechas históricas habilitadas
-      {% if config.fecha_simulada %} · <span class="badge bg-dark">HOY SIMULADO: {{ config.fecha_simulada|date:"d/m/Y" }}</span>{% endif %}
-    </div>
-  {% endif %}
   <nav class="navbar navbar-expand-xl navbar-dark navbar-fintech no-print py-2">
     <div class="container-fluid">
       <a class="navbar-brand d-flex align-items-center gap-2" href="{% url 'inicio' %}">
@@ -140,6 +126,7 @@
             <i class="bi bi-person-circle me-1"></i>{{ user }} · <b>{{ user.get_rol_display }}</b>
             {% if user.agencia %} · <i class="bi bi-geo-alt-fill text-info"></i> {{ user.agencia }}{% endif %}
             · <i class="bi bi-calendar3 ms-1"></i> {{ fecha_sistema|date:"d/m/Y" }}
+            {% if config.modo_pruebas %}<span class="badge bg-warning text-dark ms-1">Simulación{% if config.fecha_simulada %} · Fecha simulada{% endif %}</span>{% endif %}
           </span>
           {% if user.es_gerente or user.es_admin %}
             <a class="btn btn-sm btn-outline-info" href="{% url 'equipo' %}">Firmas del equipo</a>

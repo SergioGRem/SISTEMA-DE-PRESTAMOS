@@ -348,6 +348,91 @@ class SistemaPrestamosTests(TestCase):
         self.assertEqual(self.client.get(reverse('caja_diaria')).context['resumen']['total'], 200)
         self.assertEqual(Pago.objects.count(), 2)
 
+    @override_settings(YAPE_DEMO=True)
+    def test_documentos_previos_sin_reserva(self):
+        self.config.terminos_condiciones = 'Pagadero en cuotas cada 30 días.'
+        self.config.dias_entre_cuotas = 30
+        self.config.save()
+        cliente = self._cliente('81000015')
+        self.client.force_login(self.cajero_tru)
+        pagina = self.client.get(reverse('prestamo_nuevo'))
+        self.assertContains(pagina, 'Ver contrato')
+        self.assertContains(pagina, 'mes calendario')
+        self.assertNotContains(pagina, 'cada 30 días')
+        datos = {'dni': cliente.dni, 'monto': '2000', 'plazo_meses': '6'}
+        for tipo in ('contrato', 'resumen', 'cronograma'):
+            url = reverse('documento_previo', args=[tipo])
+            self.assertEqual(self.client.get(url).status_code, 405)
+            resp = self.client.post(url, datos)
+            self.assertEqual(resp.status_code, 200, resp.content[:200])
+            self.assertTrue(resp.content.startswith(b'%PDF'))
+            self.assertIn('no-store', resp['Cache-Control'])
+        self.assertFalse(cliente.prestamos.exists())
+        self.assertEqual(cliente.cupo_disponible, Decimal('10000'))
+        self.assertEqual(self.client.post(url, dict(datos, monto='10001')).status_code, 400)
+        self.client.force_login(self.cajero_piu)
+        self.assertEqual(self.client.post(url, datos).status_code, 400)
+        self.client.force_login(self.cajero_tru)
+        self.client.post(reverse('prestamo_nuevo'), datos)
+        self.assertFalse(cliente.prestamos.exists())
+        self.client.post(reverse('prestamo_nuevo'), dict(datos, tyc='on'))
+        self.assertIn('mes calendario', cliente.prestamos.get().tyc_texto)
+
+    def test_intersede_caja_y_gerencia(self):
+        p = self._prestamo_activo('81000019', '2000', 6, sv.hoy(), self.piu)
+        self.client.force_login(self.cajero_tru)
+        detalle = reverse('prestamo_detalle', args=[p.pk])
+        self.assertNotContains(self.client.get(detalle), reverse('pago_nuevo', args=[p.pk]))
+        j = self._caja_de_prueba()
+        self.assertContains(self.client.get(detalle), reverse('pago_nuevo', args=[p.pk]))
+        pago = sv.registrar_pago(p, Decimal('150'), Pago.EFECTIVO, self.cajero_tru)
+        self.assertEqual(pago.jornada_id, j.pk)
+        self.assertEqual(pago.agencia, self.tru)
+        self.assertEqual(pago.prestamo.agencia, self.piu)
+        resp = self.client.get(reverse('caja_diaria'))
+        self.assertContains(resp, 'Caja abierta')
+        self.assertEqual(resp.context['esperado'], Decimal('2150'))
+        self.assertContains(self.client.get(reverse('comprobante', args=[pago.pk])), 'Préstamo de Piura')
+        self.client.force_login(self.gerente_tru)
+        panel = self.client.get(reverse('panel_gerencial'))
+        self.assertContains(panel, 'Préstamo de <strong>Piura</strong>')
+        self.assertEqual(panel.context['kpis']['recaudado'], Decimal('150'))
+        self.client.force_login(self.gerente_piu)
+        self.assertEqual(self.client.get(reverse('panel_gerencial')).context['kpis']['recaudado'], 0)
+
+    def test_cliente_y_caja_sin_apertura(self):
+        c = self._cliente('81000025')
+        self.client.force_login(self.cajero_tru)
+        self.assertContains(self.client.get(reverse('cliente_editar', args=[c.pk])), 'Cupo disponible')
+        self.assertContains(self.client.get(reverse('cliente_nuevo')), 'Margen mensual')
+        self.assertContains(self.client.get(reverse('caja_diaria')), 'Sin apertura')
+        self._caja_de_prueba()
+        self.assertContains(self.client.get(reverse('jornada', args=[self.tru.pk])), 'data-esperado="2000.00"')
+
+    def test_firma_equipo_dibujo_y_archivo(self):
+        import base64
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import ImageDraw
+        self.client.force_login(self.gerente_tru)
+        url = reverse('firma_equipo', args=[self.cajero_tru.pk])
+        pagina = self.client.get(url)
+        self.assertContains(pagina, 'id="canvas-firma"')
+        self.assertContains(pagina, 'name="firma_base64"')
+        self.assertContains(pagina, 'name="firma"')
+        dibujo = Image.new('RGB', (600, 230), 'white')
+        ImageDraw.Draw(dibujo).line([(20, 150), (70, 40), (120, 150)], fill='navy', width=4)
+        buf = io.BytesIO()
+        dibujo.save(buf, 'PNG')
+        uri = 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()
+        self.assertRedirects(self.client.post(url, {'firma_base64': uri}), reverse('equipo'))
+        self.cajero_tru.refresh_from_db()
+        with self.cajero_tru.firma.open('rb') as archivo:
+            self.assertLess(Image.open(archivo).convert('L').getpixel((45, 95)), 120)
+        archivo = SimpleUploadedFile('firma.png', _png_bytes(), content_type='image/png')
+        self.assertRedirects(self.client.post(url, {'firma': archivo}), reverse('equipo'))
+        self.cajero_tru.refresh_from_db()
+        self.assertEqual(self.cajero_tru.firma.width, 40)
+
     def test_privacidad_intersede_y_firmas(self):
         self._caja_de_prueba()
         p = self._prestamo_activo('81000010', '2000', 4, sv.hoy())

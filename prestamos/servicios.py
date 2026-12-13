@@ -328,7 +328,7 @@ def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitad
         fecha_solicitada=fecha_solicitada if config.modo_pruebas else None,
         tyc_aceptado=True, requiere_ejemplar=requiere_ejemplar,
         fecha_tyc=timezone.now(),
-        tyc_texto=config.terminos_condiciones,
+        tyc_texto=config.condiciones_vigentes,
         empresa_snapshot=f'{config.nombre_empresa} | RUC {config.ruc} | {config.direccion_empresa}',
         registrado_por=usuario,
     )

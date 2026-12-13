@@ -3,7 +3,7 @@ from django.conf import settings
 
 from django.core.cache import cache
 
-from .models import Configuracion, Prestamo
+from .models import Configuracion, Prestamo, JornadaCaja, Usuario
 from .servicios import hoy
 
 
@@ -39,5 +39,7 @@ def sistema(request):
         'config': config,
         'demo_academica': getattr(settings, 'YAPE_DEMO', False),
         'fecha_sistema': hoy(config),
+        'caja_propia': u.rol == Usuario.CAJERO and JornadaCaja.objects.filter(
+            responsable=u, agencia_id=u.agencia_id, fecha=hoy(config), rendido__isnull=True).exists(),
         'pendientes_firma': pendientes,
     }

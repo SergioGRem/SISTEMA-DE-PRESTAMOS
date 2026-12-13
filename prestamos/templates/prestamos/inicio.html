@@ -79,7 +79,7 @@
 
 <div class="card overflow-hidden">
 <div class="table-responsive">
-<table class="table table-sm table-hover mb-0 align-middle">
+<table class="table table-hover mb-0 align-middle">
   <thead class="table-dark"><tr>
     <th>Código</th><th>Cliente</th><th>DNI / RUC</th><th>Agencia</th><th class="text-end">Monto</th>
     <th class="text-end">Cuota</th><th>Próx. venc.</th><th>Cuotas</th><th class="text-end">Vencido</th>
@@ -100,11 +100,11 @@
       <td class="text-end">{{ ec.mora_pendiente|soles }}</td>
       <td class="text-end">{{ ec.total_adeudado|soles }}</td>
       <td>{% if ec.dias_atraso %}{{ ec.dias_atraso }} d{% endif %}</td>
-      <td>{{ ec.estado_texto }}</td>
+      <td class="text-nowrap">{% if p.estado == 'PAGADO' %}<strong>✓ Pagado</strong>{% elif p.estado == 'ACTIVO' and ec.color == 'amarillo' %}Vence hoy{% elif p.estado == 'ACTIVO' and ec.color == 'verde' %}Vence esta semana{% else %}{{ ec.estado_texto }}{% endif %}</td>
       <td class="text-nowrap text-end no-print">
         <a class="btn btn-sm btn-outline-primary py-0 px-2" href="{% url 'prestamo_detalle' p.pk %}">Detalle</a>
         {% if p.estado == 'ACTIVO' or p.estado == 'JUDICIAL' %}
-          <a class="btn btn-sm btn-primary py-0 px-2" href="{% url 'pago_nuevo' p.pk %}"><i class="bi bi-cash"></i> Cobrar</a>{% endif %}
+          {% if caja_propia %}<a class="btn btn-sm btn-primary py-0 px-2" href="{% url 'pago_nuevo' p.pk %}"><i class="bi bi-cash"></i> Cobrar</a>{% elif user.rol == 'CAJERO' %}<span class="small text-muted ms-1">Sin caja abierta</span>{% endif %}{% endif %}
       </td>
     </tr>
   {% endwith %}{% empty %}

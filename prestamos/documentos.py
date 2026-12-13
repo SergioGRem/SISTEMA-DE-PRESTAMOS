@@ -32,6 +32,37 @@ def condiciones(p):
     return inicio, plan, finanzas.tcea(p.monto, inicio, plan)
 
 
+def vista_previa(form, tipo):
+    from .pdf import pdf_contrato
+    config = form.config
+    datos = form.cleaned_data
+    p = Prestamo(
+        cliente=form.cliente, agencia=form.cliente.agencia, codigo='BORRADOR',
+        monto=datos['monto'], plazo_meses=datos['plazo_meses'], tea=config.tea,
+        mora_diaria=config.mora_diaria, dias_entre_cuotas=config.dias_entre_cuotas,
+        mes_calendario=config.dias_entre_cuotas == 30, tyc_texto=config.condiciones_vigentes,
+        fecha_solicitada=datos.get('fecha_prestamo') or servicios.hoy(config),
+    )
+    if tipo == 'contrato':
+        return pdf_contrato(p)
+    if tipo == 'resumen':
+        return crear(p, tipo)
+    inicio, plan, tasa = condiciones(p)
+    el = _encabezado(config, 'CRONOGRAMA PRELIMINAR · BORRADOR')
+    el.append(Paragraph(escape(f'{p.cliente.nombre_completo} · {p.cliente.documento} · {p.agencia}'), SUB))
+    el.append(Paragraph(f'Fecha base {_fecha(inicio)} · TEA {p.tea}% · TCEA estimada {tasa}% · Base 360 sin gastos adicionales.', NORMAL))
+    el.append(Paragraph('Las fechas se confirman al desembolsar. Esta proyección no reserva cupo.', NORMAL))
+    el.append(Spacer(1, 4 * mm))
+    filas = [['N°', 'Vencimiento', 'Saldo inicial', 'Capital', 'Interés', 'Cuota']]
+    for f in plan:
+        filas.append([f['numero'], _fecha(f['fecha_vencimiento']), _soles(f['saldo_inicial']),
+                      _soles(f['capital']), _soles(f['interes']), _soles(f['monto'])])
+    filas.append(['', 'Total', '', _soles(p.monto), _soles(sum(f['interes'] for f in plan)),
+                  _soles(sum(f['monto'] for f in plan))])
+    el.append(_tabla(filas, [12*mm, 32*mm, 34*mm, 33*mm, 31*mm, 34*mm]))
+    return _construir(el)
+
+
 def crear(p, tipo):
     c = p.cliente
     el = _encabezado(Configuracion.obtener(), DOCUMENTOS[tipo])

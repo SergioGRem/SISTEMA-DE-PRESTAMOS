@@ -1,4 +1,4 @@
-{% extends 'prestamos/base.html' %}
+{% extends 'prestamos/base.html' %}{% load formato %}
 {% block titulo %}{{ titulo }}{% endblock %}
 {% block contenido %}
 <div class="row justify-content-center"><div class="col-lg-8 col-xl-7"><div class="card p-4">
@@ -14,7 +14,7 @@
 
   <form method="post" novalidate id="form-cliente">{% csrf_token %}
     {% include 'prestamos/_errores_form.html' %}
-    <p class="text-muted">Para una empresa, los nombres, apellidos y fecha de nacimiento corresponden a su representante.</p>
+
 
     <!-- Bloque superior: DNI + Dígito Verificador (opcional) + Botón Consultar RENIEC -->
     <div class="p-3 rounded-3 bg-light border mb-3">
@@ -46,11 +46,11 @@
       <div id="msg-reniec" class="mt-2"></div>
     </div>
 
-    <div class="row mb-3"><div class="col"><label>Razón social (RUC de empresa)</label>{{ form.razon_social }}{{ form.razon_social.errors }}</div><div class="col"><label>DNI del representante</label>{{ form.dni_representante }}{{ form.dni_representante.errors }}</div></div>
-    <p class="small text-muted">Para una empresa, los nombres, apellidos y fecha de nacimiento siguientes son del representante.</p>
+    <div data-empresa class="row mb-3"><div class="col"><label>Razón social (RUC de empresa)</label>{{ form.razon_social }}{{ form.razon_social.errors }}</div><div class="col"><label>DNI del representante</label>{{ form.dni_representante }}{{ form.dni_representante.errors }}</div></div>
+    <p data-empresa class="small text-muted">Para una empresa, los nombres, apellidos y fecha de nacimiento siguientes son del representante.</p>
 
     <div class="d-flex justify-content-between align-items-center mb-1">
-      <span class="small fw-semibold text-uppercase text-muted">Identidad del titular</span>
+      <span id="identidad" class="small fw-semibold text-uppercase text-muted">Identidad del titular</span>
       <div class="form-check form-switch small d-none" id="wrap-editar-manual">
         <input class="form-check-input" type="checkbox" id="chk-editar-manual">
         <label class="form-check-label" for="chk-editar-manual">Editar nombres manualmente</label>
@@ -78,7 +78,7 @@
     <div class="row g-3 mb-3">
       <div class="col-md-4">
         <label class="form-label fw-semibold" for="{{ form.fecha_nacimiento.id_for_label }}">Fecha de nacimiento <span class="text-danger">*</span></label>
-        {{ form.fecha_nacimiento }}
+        {{ form.fecha_nacimiento }}<div class="fw-semibold small text-primary" id="edad"></div>
         <div class="form-text">{% if config.modo_pruebas %}Cualquier fecha pasada.{% else %}De {{ config.edad_minima }} a {{ config.edad_maxima }} años.{% endif %}</div>
         {% for e in form.fecha_nacimiento.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
       </div>
@@ -112,9 +112,13 @@
 
     <fieldset class="row g-2 mb-3"><legend class="fs-6 fw-bold">Evaluación económica · Datos declarados</legend>
       {% for campo in form %}{% if campo.name == 'actividad' or campo.name == 'ingresos' or campo.name == 'gastos' or campo.name == 'origen_ingresos' or campo.name == 'poderes' %}
-      <label class="col-md-6">{{ campo.label }}{{ campo }}{{ campo.errors }}</label>
+      <label class="col-md-6" {% if campo.name == 'poderes' %}data-empresa{% endif %}>{{ campo.label }}{{ campo }}{{ campo.errors }}</label>
       {% endif %}{% endfor %}
     </fieldset>
+    <div class="d-flex flex-wrap justify-content-between gap-2 p-3 mb-3 bg-light border rounded-3">
+      <div>Margen mensual <strong id="margen" aria-live="polite">Por calcular</strong></div>
+      <div>{% if form.instance.pk %}Cupo disponible <strong>{{ form.instance.cupo_disponible|soles }}</strong>{% else %}Cupo por titular <strong>hasta S/ 10,000.00</strong>{% endif %}</div>
+    </div>
     <div class="d-flex gap-2">
       <button class="btn btn-primary px-4 fw-semibold"><i class="bi bi-check2-circle me-1"></i>Guardar cliente</button>
       <a class="btn btn-outline-secondary" href="{% url 'clientes' %}">Cancelar</a>
@@ -203,5 +207,25 @@
     });
     btnReniec.addEventListener('click', () => consultarReniec(true));
   }
+  function actualizarCliente() {
+    const empresa = /^20[0-9]{9}$/.test(dniInp.value.trim());
+    document.querySelectorAll('[data-empresa]').forEach(bloque => {
+      bloque.hidden = !empresa;
+      bloque.querySelectorAll('input,textarea').forEach(c => c.disabled = !empresa);
+    });
+    document.getElementById('identidad').textContent = empresa ? 'Identidad del representante' : 'Identidad del titular';
+    const hoy = '{{ fecha_sistema|date:"Y-m-d" }}';
+    const nace = document.getElementById('id_fecha_nacimiento').value;
+    const edad = Number(hoy.slice(0,4)) - Number(nace.slice(0,4)) - Number(hoy.slice(5) < nace.slice(5));
+    document.getElementById('edad').textContent = nace && nace <= hoy ? edad + ' años' : '';
+    const ingresos = document.getElementById('id_ingresos').value;
+    const gastos = document.getElementById('id_gastos').value;
+    const margen = document.getElementById('margen');
+    const saldo = Math.round(Number(ingresos)*100) - Math.round(Number(gastos)*100);
+    margen.textContent = ingresos && gastos ? 'S/ ' + (saldo/100).toLocaleString('es-PE',{minimumFractionDigits:2}) : 'Por calcular';
+    margen.className = ingresos && gastos ? (saldo < 0 ? 'text-danger' : 'text-success') : 'text-muted';
+  }
+  document.getElementById('form-cliente').addEventListener('input', actualizarCliente);
+  actualizarCliente();
 </script>
 {% endblock %}

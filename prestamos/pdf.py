@@ -78,15 +78,25 @@ def _tabla_cronograma(prestamo):
 
 def _datos_prestamo(prestamo):
     c = prestamo.cliente
-    total_int = sum(x.interes for x in prestamo.cuotas.all()) if prestamo.cuota_fija is not None else None
+    cuota = prestamo.cuota_fija
+    fecha = prestamo.fecha_prestamo or prestamo.fecha_solicitada
+    if prestamo.estado == prestamo.PENDIENTE:
+        from .documentos import condiciones
+        fecha, plan, _ = condiciones(prestamo)
+        cuota = plan[0]['monto']
+        total_int = sum(f['interes'] for f in plan)
+    else:
+        total_int = sum(x.interes for x in prestamo.cuotas.all()) if cuota is not None else None
+    def celda(valor):
+        return Paragraph(escape(str(valor)), ParagraphStyle('dato', parent=NORMAL, fontSize=8, leading=10))
     return _tabla([
-        ['Cliente', c.nombre_completo, c.tipo_documento, c.documento],
-        ['Dirección', c.direccion, 'Celular', c.celular],
+        ['Cliente', celda(c.nombre_completo), c.tipo_documento, c.documento],
+        ['Dirección', celda(c.direccion), 'Celular', c.celular],
         ['Préstamo', prestamo.codigo, 'Agencia', prestamo.agencia.nombre],
-        ['Monto', _soles(prestamo.monto), 'Fecha', _fecha(prestamo.fecha_prestamo)],
+        ['Monto', _soles(prestamo.monto), 'Fecha base', _fecha(fecha)],
         ['Plazo', (f'{prestamo.plazo_meses} cuotas mensuales' if prestamo.mes_calendario else f'{prestamo.plazo_meses} cuotas cada {prestamo.dias_entre_cuotas} días'),
          'TEA', f'{prestamo.tea}%'],
-        ['Cuota', _soles(prestamo.cuota_fija) if prestamo.cuota_fija is not None else 'Ver cronograma', 'Total intereses', _soles(total_int) if total_int is not None else 'Ver cronograma'],
+        ['Primera cuota', _soles(cuota) if cuota is not None else 'Ver cronograma', 'Total intereses', _soles(total_int) if total_int is not None else 'Ver cronograma'],
         ['Mora', f'{prestamo.mora_diaria}% diario sobre lo vencido', '', ''],
     ], [25 * mm, 70 * mm, 28 * mm, 57 * mm], cabecera=False)
 
@@ -94,7 +104,10 @@ def _datos_prestamo(prestamo):
 def pdf_contrato(prestamo):
     config = Configuracion.obtener()
     c = prestamo.cliente
-    el = _encabezado(config, f'CONTRATO DE MUTUO DINERARIO N° {prestamo.codigo}')
+    titulo = f'CONTRATO DE MUTUO DINERARIO N° {prestamo.codigo}' if prestamo.pk else 'CONTRATO DE MUTUO DINERARIO · BORRADOR'
+    el = _encabezado(config, titulo)
+    if not prestamo.pk:
+        el.append(Paragraph('Vista previa sin aceptación, firma ni desembolso. Verifique los datos y las fechas antes de registrar la solicitud.', SUB))
     el.append(Paragraph(
         f'Conste por el presente documento el contrato de préstamo que celebran, de una parte, '
         f'<b>{escape(config.nombre_empresa)}</b>, con RUC {escape(config.ruc)}, a través de su agencia '
@@ -132,7 +145,7 @@ def pdf_contrato(prestamo):
         el.append(Spacer(1, 2 * mm))
         el.append(Paragraph(
             f'EL CLIENTE aceptó los Términos y Condiciones el {prestamo.fecha_tyc:%d/%m/%Y %H:%M}.', NORMAL))
-    if prestamo.cuotas.exists():
+    if prestamo.pk and prestamo.cuotas.exists():
         el.append(Paragraph('Cronograma de pagos', SUB))
         el.append(_tabla_cronograma(prestamo))
 
@@ -213,7 +226,8 @@ def pdf_comprobante(pago, url_verificacion=''):
     el = [
         Paragraph(f'<b>{escape(config.nombre_empresa)}</b>', chico_c),
         Paragraph(f'RUC {escape(config.ruc)}', chico_c),
-        Paragraph(f'Agencia {escape(pago.agencia.nombre)} {escape(pago.agencia.direccion)}', chico_c),
+        Paragraph(f'Cobro en {escape(pago.agencia.nombre)} · {escape(pago.agencia.direccion)}', chico_c),
+        Paragraph(f'Sede del préstamo: {escape(pago.prestamo.agencia.nombre)}', chico_c),
         Spacer(1, 2 * mm),
         Paragraph(f'<b>CONSTANCIA DE COBRANZA</b><br/>{escape(pago.numero_comprobante)}', chico_c),
         Spacer(1, 2 * mm),

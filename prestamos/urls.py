@@ -23,6 +23,7 @@ urlpatterns = [
     path('clientes/nuevo/', views.cliente_nuevo, name='cliente_nuevo'),
     path('clientes/<int:pk>/', views.cliente_detalle, name='cliente_detalle'),
     path('clientes/<int:pk>/editar/', views.cliente_editar, name='cliente_editar'),
+    path('prestamos/previa/<str:tipo>/', views.documento_previo, name='documento_previo'),
     path('prestamos/nuevo/', views.prestamo_nuevo, name='prestamo_nuevo'),
     path('prestamos/<int:pk>/', views.prestamo_detalle, name='prestamo_detalle'),
     path('prestamos/<int:pk>/firmar/', views.prestamo_firmar, name='prestamo_firmar'),

@@ -13,7 +13,7 @@
     </div>
   </div>
   <div class="d-flex flex-wrap gap-2 no-print">
-    {% if puede_pagar %}<a class="btn btn-primary fw-semibold" href="{% url 'pago_nuevo' p.pk %}"><i class="bi bi-cash-coin me-1"></i>Registrar pago</a>{% endif %}
+    {% if puede_pagar and caja_propia %}<a class="btn btn-primary fw-semibold" href="{% url 'pago_nuevo' p.pk %}"><i class="bi bi-cash-coin me-1"></i>Registrar pago</a>{% endif %}
     {% if local %}<a class="btn btn-outline-dark" target="_blank" href="{% url 'contrato_pdf' p.pk %}"><i class="bi bi-file-earmark-pdf me-1"></i>Contrato PDF</a>
     {% if ec %}<a class="btn btn-outline-secondary" target="_blank" href="{% url 'cronograma_pdf' p.pk %}"><i class="bi bi-table me-1"></i>Cronograma PDF</a>{% endif %}
     {% if whatsapp %}<a class="btn btn-success" target="_blank" href="{{ whatsapp }}"><i class="bi bi-whatsapp me-1"></i>Recordar cuota</a>{% endif %}
@@ -26,7 +26,10 @@
         <label class="d-block small">Ejemplar completo firmado por ambas partes (PDF)<input type="file" class="form-control" name="ejemplar" accept="application/pdf" required></label>
         <button class="btn btn-warning fw-semibold">Aprobar y firmar</button></form>
     {% endif %}
-    {% if puede_entregar %}
+    {% if puede_entregar and not caja_propia or puede_pagar and not caja_propia and user.rol == 'CAJERO' %}
+      <a class="btn btn-outline-secondary" href="{% url 'fondos' %}">Revisar apertura de caja</a>
+    {% endif %}
+    {% if puede_entregar and caja_propia %}
       <form method="post" action="{% url 'prestamo_entregar' p.pk %}" data-confirm="¿Registrar la entrega de {{ p.monto|soles }} y descontarla de la caja académica de hoy?">{% csrf_token %}
         <button class="btn btn-primary">Confirmar desembolso académico · {{ p.monto|soles }}</button>
       </form>

@@ -1,20 +1,21 @@
-{% extends 'prestamos/base.html' %}
+{% extends 'prestamos/base.html' %}{% load formato %}
 {% block titulo %}Nuevo préstamo{% endblock %}
 {% block contenido %}
 <div class="row justify-content-center"><div class="col-lg-8"><div class="card p-4">
-  <h4 class="mb-1"><i class="bi bi-file-earmark-plus text-primary me-2"></i>Registrar Solicitud de Préstamo</h4>
+  <h4 class="mb-1"><i class="bi bi-file-earmark-plus text-primary me-2"></i>Solicitud de préstamo</h4>
   <p class="small text-muted mb-3">
     TEA {{ config.tea }}% · {% if config.dias_entre_cuotas == 30 %}cuotas mensuales{% else %}cuotas cada {{ config.dias_entre_cuotas }} días{% endif %} ·
     plazo {{ config.plazo_minimo }} a {{ config.plazo_maximo }} meses ·
-    monto mínimo S/ {{ config.monto_minimo_vigente }}{% if config.monto_maximo and not config.modo_pruebas %} · máximo S/ {{ config.monto_maximo }}{% endif %} ·
-    mora {{ config.mora_diaria }}% diario.
+    mínimo {{ config.monto_minimo_vigente|soles }} · hasta {{ config.limite_solicitud|soles }} según cupo disponible ·
+    mora {% if demo_academica %}académica {% endif %}del {{ config.mora_diaria }}% diario.
     Los campos con <span class="text-danger fw-bold">*</span> son obligatorios. El cronograma oficial se genera al confirmar el desembolso.
   </p>
-  <form method="post" novalidate>{% csrf_token %}
+  <form method="post" id="solicitud" novalidate>{% csrf_token %}
     {% include 'prestamos/_errores_form.html' %}
 
+    <div class="row gx-3">
     {% for f in form.visible_fields %}{% if f.name != 'tyc' %}
-      <div class="mb-3">
+      <div class="mb-3 {% if f.name == 'monto' or f.name == 'plazo_meses' %}col-md-6{% else %}col-12{% endif %}">
         <label class="form-label fw-semibold" for="{{ f.id_for_label }}">
           {{ f.label }}
           {% if f.field.required %}
@@ -32,16 +33,28 @@
       </div>
     {% endif %}{% endfor %}
 
-    <div id="panel-estimado" class="alert alert-info small py-2 d-none">
-      <b>Referencia informativa previa (TEA {{ config.tea }}%):</b>
-      Cuota fija aprox.: <b>S/ <span id="est-cuota">-</span></b> ·
-      Intereses totales: S/ <span id="est-int">-</span> ·
-      Total a devolver: S/ <span id="est-tot">-</span> · TCEA estimada <span id="est-tcea">-</span>% (base 360, sin cargos adicionales)
-      <div class="text-muted" style="font-size:.78rem">Cálculo informativo. El cronograma se activa después de la firma y la entrega en caja.</div>
     </div>
-
+    <section class="bg-light border rounded-3 p-3 mb-3">
+      <h5 class="fw-semibold mb-2">Propuesta de crédito</h5>
+      <div id="panel-estimado" class="d-none" aria-live="polite">
+        <div class="row g-2 mb-2">
+          <div class="col-sm-4"><small>Primera cuota</small><div class="fw-bold fs-5 text-primary">S/ <span id="est-cuota"></span></div></div>
+          <div class="col-sm-4"><small>Intereses</small><div class="fw-bold fs-5">S/ <span id="est-int"></span></div></div>
+          <div class="col-sm-4"><small>Total a pagar</small><div class="fw-bold fs-5">S/ <span id="est-tot"></span></div></div>
+        </div>
+        <p class="small mb-1">Primer vencimiento <b id="est-primera"></b> · Último <b id="est-ultima"></b></p>
+        <p class="small text-muted">TCEA estimada <b id="est-tcea"></b>% · Base 360, sin cargos adicionales</p>
+      </div>
+      <p class="small mb-2">Completa el documento, monto y plazo para revisar, imprimir o descargar los borradores sin registrar el préstamo ni reservar cupo.</p>
+      <div class="d-flex flex-wrap gap-2">
+        <button type="button" class="btn btn-outline-primary" data-previa="{% url 'documento_previo' 'contrato' %}"><i class="bi bi-file-earmark-pdf"></i> Ver contrato</button>
+        <button type="button" class="btn btn-outline-primary" data-previa="{% url 'documento_previo' 'resumen' %}">Hoja resumen</button>
+        <button type="button" class="btn btn-outline-primary" data-previa="{% url 'documento_previo' 'cronograma' %}">Ver cronograma</button>
+      </div>
+      <div class="small text-danger mt-2" role="alert" id="aviso-previa"></div>
+    </section>
     <label class="form-label fw-semibold">Términos y Condiciones del Contrato</label>
-    <div class="border rounded p-2 mb-2 bg-light small" style="max-height:200px;overflow:auto;white-space:pre-line">{{ config.terminos_condiciones }}</div>
+    <div class="border rounded p-2 mb-2 bg-light small" style="max-height:200px;overflow:auto;white-space:pre-line">{{ config.condiciones_vigentes }}</div>
     <div class="form-check mb-3">
       {{ form.tyc }}
       <label class="form-check-label fw-semibold" for="{{ form.tyc.id_for_label }}">
@@ -50,10 +63,19 @@
       {% for e in form.tyc.errors %}<div class="text-danger small">Debe aceptar los Términos y Condiciones para registrar el préstamo.</div>{% endfor %}
     </div>
     <div class="d-flex gap-2">
-      <button class="btn btn-primary px-4 fw-semibold"><i class="bi bi-check2-circle me-1"></i>Registrar préstamo</button>
+      <button class="btn btn-primary px-4 fw-semibold"><i class="bi bi-check2-circle me-1"></i>Registrar solicitud</button>
       <a class="btn btn-outline-secondary" href="{% url 'inicio' %}">Cancelar</a>
     </div>
   </form>
+  <dialog id="previa" class="border-0 shadow rounded-3 p-3" style="width:min(920px,96vw)" aria-label="Vista previa del documento">
+    <div class="d-flex gap-2 flex-wrap align-items-center mb-2">
+      <strong class="me-auto">Borrador · Sin registrar</strong>
+      <a class="btn btn-outline-primary btn-sm" id="abrir-pdf" target="_blank" rel="noopener">Abrir para imprimir</a>
+      <a class="btn btn-primary btn-sm" id="descargar-pdf">Descargar PDF</a>
+      <button class="btn btn-sm btn-outline-secondary" type="button" id="cerrar-pdf">Cerrar</button>
+    </div>
+    <iframe title="Documento preliminar" class="border-0 w-100" style="height:72vh"></iframe>
+  </dialog>
 </div></div></div>
 {% endblock %}
 {% block scripts %}
@@ -64,46 +86,84 @@
   const inpPlazo = document.getElementById('id_plazo_meses');
   const panelEst = document.getElementById('panel-estimado');
 
+  const solicitud = document.getElementById('solicitud');
+  const aviso = document.getElementById('aviso-previa');
+  const dialogo = document.getElementById('previa');
+  const visor = dialogo.querySelector('iframe');
+  let pdf, limite, consulta = 0, calculo = 0, version = 0;
+  function revisarCupo() {
+    aviso.textContent = limite != null && Number(inpMonto.value) > limite
+      ? 'El monto excede el cupo disponible para esta solicitud.' : '';
+  }
   async function verificarDni() {
-    const dni = (inpDni.value || '').trim();
-    if (!/^(?:\d{8}|\d{11})$/.test(dni)) { infoDni.innerHTML = ''; return; }
+    const n = ++consulta, dni = inpDni.value.trim();
+    limite = null;
+    infoDni.textContent = '';
+    if (![8,11].includes(dni.length)) return;
     try {
-      const r = await fetch(`{% url 'api_cliente_dni' %}?dni=${dni}`);
+      const r = await fetch(`{% url 'api_cliente_dni' %}?dni=${encodeURIComponent(dni)}`);
       const d = await r.json();
+      if (n !== consulta) return;
+      infoDni.classList.toggle('text-danger', !d.habilitado);
+      infoDni.textContent = [d.nombre, d.agencia, d.mensaje || 'Cliente no registrado.'].filter(Boolean).join(' · ');
       if (!d.encontrado) {
-        infoDni.innerHTML = `<span class="text-danger">${d.mensaje || 'Cliente no registrado.'} <a href="{% url 'cliente_nuevo' %}">Registrar cliente</a></span>`;
-      } else if (d.habilitado) {
-        infoDni.textContent = [d.nombre, d.agencia, d.mensaje].join(" · ");
-      } else {
-        infoDni.textContent = [d.nombre, d.mensaje].join(" · ");
+        const a = document.createElement('a');
+        a.href = "{% url 'cliente_nuevo' %}";
+        a.textContent = ' Registrar cliente';
+        infoDni.append(a);
       }
-    } catch (_) {}
+      if (d.habilitado) limite = Number(d.limite);
+      revisarCupo();
+    } catch { if (n === consulta) infoDni.textContent = 'No se pudo consultar al cliente.'; }
   }
-
   async function calcularEstimado() {
-    const m = inpMonto.value, p = inpPlazo.value;
-    if (!m || !p) { panelEst.classList.add('d-none'); return; }
+    const n = ++calculo;
+    panelEst.classList.add('d-none');
+    const monto = inpMonto.value, plazo = inpPlazo.value;
+    if (!monto || !plazo) return;
+    const fecha = document.getElementById('id_fecha_prestamo')?.value || '';
     try {
-      const fecha = document.getElementById('id_fecha_prestamo')?.value || '';
-      const r = await fetch(`{% url 'api_cuota_estimada' %}?monto=${encodeURIComponent(m)}&plazo=${encodeURIComponent(p)}&fecha=${encodeURIComponent(fecha)}`);
+      const r = await fetch("{% url 'api_cuota_estimada' %}?" + new URLSearchParams({monto, plazo, fecha}));
       const d = await r.json();
-      if (d.ok) {
-        document.getElementById('est-cuota').textContent = d.cuota;
-        document.getElementById('est-int').textContent = d.total_intereses;
-        document.getElementById('est-tot').textContent = d.total_pagar;
-        document.getElementById('est-tcea').textContent = d.tcea;
-        panelEst.classList.remove('d-none');
-      } else {
-        panelEst.classList.add('d-none');
-      }
-    } catch (_) {}
+      if (n !== calculo) return;
+      if (!d.ok) { aviso.textContent = 'Revisa los límites de monto, plazo y fecha.'; return; }
+      for (const [id,valor] of Object.entries({cuota:d.cuota,int:d.total_intereses,tot:d.total_pagar,tcea:d.tcea,primera:d.primera,ultima:d.ultima}))
+        document.getElementById('est-'+id).textContent = valor;
+      panelEst.classList.remove('d-none');
+    } catch { if (n === calculo) aviso.textContent = 'No se pudo calcular la propuesta.'; }
   }
-
-  inpDni.addEventListener('input', verificarDni);
-  inpMonto.addEventListener('input', calcularEstimado);
-  inpPlazo.addEventListener('input', calcularEstimado);
-  document.getElementById('id_fecha_prestamo')?.addEventListener('change', calcularEstimado);
-  if (inpDni.value) verificarDni();
-  if (inpMonto.value && inpPlazo.value) calcularEstimado();
+  solicitud.addEventListener('input', e => {
+    if (e.target.name === 'tyc') return;
+    ++version;
+    solicitud.elements.tyc.checked = false;
+    if (e.target === inpDni) verificarDni();
+    else calcularEstimado();
+    revisarCupo();
+  });
+  const botones = solicitud.querySelectorAll('[data-previa]');
+  for (const boton of botones) boton.onclick = async () => {
+    const actual = version;
+    botones.forEach(b => b.disabled = true);
+    aviso.textContent = '';
+    try {
+      const datos = new FormData(solicitud);
+      datos.delete('tyc');
+      const r = await fetch(boton.dataset.previa, {method:'POST', body:datos});
+      if (actual !== version) return;
+      if (r.status === 400) { aviso.textContent = (await r.json()).errores.flat().join(' '); return; }
+      if (!r.ok || !r.headers.get('content-type')?.includes('application/pdf')) throw Error();
+      const archivo = await r.blob();
+      if (actual !== version) return;
+      pdf = URL.createObjectURL(archivo);
+      visor.src = document.getElementById('abrir-pdf').href = document.getElementById('descargar-pdf').href = pdf;
+      document.getElementById('descargar-pdf').download = boton.dataset.previa.split('/').at(-2)+'-preliminar.pdf';
+      dialogo.showModal();
+    } catch { aviso.textContent = 'No se pudo abrir el PDF. Revisa tu sesión e inténtalo de nuevo.'; }
+    finally { botones.forEach(b => b.disabled = false); }
+  };
+  document.getElementById('cerrar-pdf').onclick = () => dialogo.close();
+  dialogo.onclose = () => { visor.src = 'about:blank'; URL.revokeObjectURL(pdf); };
+  verificarDni();
+  calcularEstimado();
 </script>
 {% endblock %}

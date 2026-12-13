@@ -31,6 +31,10 @@ El gerente registra entradas o retiros contra bóveda. El cajero declara cantida
 
 ## Crédito y expediente
 
+En **Nuevo préstamo**, completa el documento del titular, monto y plazo. Revisa la primera cuota, intereses, total y fechas. Antes de marcar la aceptación puedes abrir **Ver contrato**, **Hoja resumen** y **Ver cronograma**. Estos PDF son borradores y no consumen cupo. Si cambias la propuesta, vuelve a revisarla antes de aceptar. La solicitud queda pendiente tras pulsar **Registrar solicitud**.
+
+En **Caja diaria**, el fondo inicial y el efectivo esperado se muestran separados de la cobranza. Para cobrar desde otra sede, busca el préstamo con su código y utiliza la jornada del cajero que recibe el dinero. El recibo indica las dos sedes. Gerencia agrupa estos pagos por origen y destino dentro de la recaudación ya contabilizada. En el cierre, las cantidades por denominación determinan el total y la diferencia antes de firmar.
+
 - Registra DNI o RUC, representante y poderes si corresponde, actividad, fuente de ingresos, gastos y capacidad de pago. Revisa el cupo global de S/ 10 000. Cada préstamo pendiente, activo o judicial reserva el importe original hasta su pago final. Anular ese pago vuelve a comprometer el cupo.
 - Un responsable distinto al solicitante interno revisa el expediente y adjunta el PDF firmado por las partes, de hasta 8 MB. La administración gestiona firmas de gerentes y cada gerente las de su personal. Una imagen de firma y la presencia de un PDF no acreditan identidad ni firma digital certificada.
 - Con caja abierta y fondos suficientes, el cajero confirma el desembolso académico en efectivo. Entonces se activa el préstamo y se genera el cronograma. Los préstamos históricos conservan sus fechas.

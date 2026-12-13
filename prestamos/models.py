@@ -79,6 +79,17 @@ class Configuracion(models.Model):
         return obj
 
     @property
+    def limite_solicitud(self):
+        limite = Decimal('10000.00')
+        return min(limite, self.monto_maximo) if self.monto_maximo and not self.modo_pruebas else limite
+
+    @property
+    def condiciones_vigentes(self):
+        frecuencia = ('por mes calendario' if self.dias_entre_cuotas == 30
+                      else f'cada {self.dias_entre_cuotas} días')
+        return self.terminos_condiciones.replace('cuotas cada 30 días', 'cuotas ' + frecuencia)
+
+    @property
     def monto_minimo_vigente(self):
         return self.monto_minimo_pruebas if self.modo_pruebas else self.monto_minimo
 

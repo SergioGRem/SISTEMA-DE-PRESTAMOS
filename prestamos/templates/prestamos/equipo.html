@@ -2,6 +2,11 @@
 <h3>{% if user.es_admin %}Firmas de gerentes{% else %}Mi equipo · {{ user.agencia }}{% endif %}</h3>
 <table class="table"><tr><th>Trabajador</th><th>Sede</th><th>Firma</th></tr>
 {% for p in equipo %}<tr><td>{{ p }}</td><td>{{ p.agencia }}</td><td><a href="{% url 'firma_equipo' p.pk %}">{% if p.firma %}Reemplazar{% else %}Registrar{% endif %}</a></td></tr>{% endfor %}</table>
-{% if persona %}<form method="post" enctype="multipart/form-data" class="card p-3">{% csrf_token %}
-<label>Imagen de firma autorizada de {{ persona }}</label>{{ form.firma }}{{ form.errors }}
-<button class="btn btn-primary mt-2">Guardar firma</button></form>{% endif %}{% endblock %}
+{% if persona %}
+<section class="card p-3 p-md-4 mx-auto" style="max-width:700px">
+  <h4 class="mb-1">Firma de {{ persona }}</h4>
+  <p class="text-muted small">El titular puede firmar aquí o autorizar la carga de su imagen.{% if persona.firma %} Al guardar se reemplazará la firma vigente.{% endif %}</p>
+  {% include 'prestamos/_firma.html' %}
+</section>
+{% endif %}
+{% endblock %}

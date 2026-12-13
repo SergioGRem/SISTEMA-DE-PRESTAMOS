@@ -270,6 +270,24 @@ def cliente_detalle(request, pk):
 # ---------------------------------------------------------------- préstamos
 
 @login_required
+def documento_previo(request, tipo):
+    from .documentos import vista_previa
+    from django.http import Http404, HttpResponseNotAllowed
+    if tipo not in ('contrato', 'resumen', 'cronograma'):
+        raise Http404
+    if request.method != 'POST':
+        return HttpResponseNotAllowed(['POST'])
+    form = PrestamoForm(request.POST, usuario=request.user)
+    form.fields.pop('tyc')
+    if not form.is_valid():
+        return JsonResponse({'errores': list(form.errors.values())}, status=400)
+    resp = HttpResponse(vista_previa(form, tipo), content_type='application/pdf')
+    resp['Content-Disposition'] = f'inline; filename="{tipo}-preliminar.pdf"'
+    resp['Cache-Control'] = 'private, no-store'
+    return resp
+
+
+@login_required
 def prestamo_nuevo(request):
     inicial = {'dni': request.GET.get('dni', '')}
     form = PrestamoForm(request.POST or None, usuario=request.user, initial=inicial)
@@ -552,7 +570,7 @@ def _datos_caja(request):
         if not agencia:
             raise Http404
 
-    qs = Pago.objects.filter(fecha=fecha).select_related('prestamo__cliente', 'usuario', 'agencia').order_by('fecha_hora_registro')
+    qs = Pago.objects.filter(fecha=fecha).select_related('prestamo__cliente', 'prestamo__agencia', 'usuario', 'agencia').order_by('fecha_hora_registro')
     if agencia:
         qs = qs.filter(agencia=agencia)
     from .models import Remesa
@@ -598,8 +616,12 @@ def resumen_pagos(qs):
 
 @login_required
 def caja_diaria(request):
+    from .models import JornadaCaja
+    from .operaciones import efectivo
     fecha, agencia, resumen, por_cajero, pagos = _datos_caja(request)
+    j = JornadaCaja.objects.filter(agencia=agencia, fecha=fecha).select_related('responsable').first() if agencia else None
     return render(request, 'prestamos/caja_diaria.html', {
+        'j': j, 'esperado': (j.esperado if j.rendido else efectivo(j)) if j else None,
         'fecha': fecha, 'agencia_sel': agencia, 'agencias': Agencia.objects.all(),
         'resumen': resumen, 'por_cajero': por_cajero, 'pagos': pagos,
     })
@@ -727,6 +749,7 @@ def api_cliente_dni(request):
         'nombre': cl.nombre_completo,
         'agencia': cl.agencia.nombre,
         'habilitado': habilitado,
+        'limite': str(min(disponible, config.limite_solicitud)) if habilitado else '0',
         'mensaje': motivo,
     })
 
@@ -740,7 +763,7 @@ def api_cuota_estimada(request):
         plazo = int(request.GET.get('plazo') or '0')
     except Exception:
         return JsonResponse({'ok': False})
-    if not monto.is_finite() or not 0 < monto <= 10000 or not (config.plazo_minimo <= plazo <= config.plazo_maximo):
+    if not monto.is_finite() or not config.monto_minimo_vigente <= monto <= config.limite_solicitud or not (config.plazo_minimo <= plazo <= config.plazo_maximo):
         return JsonResponse({'ok': False})
     inicio = sv.hoy(config)
     if config.modo_pruebas and request.GET.get('fecha'):
@@ -756,6 +779,8 @@ def api_cuota_estimada(request):
     return JsonResponse({
         'ok': True,
         'cuota': f'{cuota:,.2f}',
+        'primera': filas[0]['fecha_vencimiento'].strftime('%d/%m/%Y'),
+        'ultima': filas[-1]['fecha_vencimiento'].strftime('%d/%m/%Y'),
         'tcea': str(finanzas.tcea(monto, inicio, filas)),
         'total_intereses': f'{total_intereses:,.2f}',
         'total_pagar': f'{(monto + total_intereses):,.2f}',
@@ -827,7 +852,13 @@ def panel_gerencial(request):
     }
     for clave in ('capital_recuperado', 'mora_cobrada', 'interes_cobrado', 'boveda'):
         global_kpis[clave] = sum((f[clave] for f in filas), Decimal('0.00'))
+    from django.db.models import F, Count, Sum
+    intersede = (pagos_vig.exclude(agencia_id=F('prestamo__agencia_id'))
+                 .values('agencia__nombre', 'prestamo__agencia__nombre')
+                 .annotate(operaciones=Count('id'), total=Sum('monto'))
+                 .order_by('agencia__nombre', 'prestamo__agencia__nombre'))
     return render(request, 'prestamos/panel_gerencial.html', {
+        'intersede': intersede,
         'filas': filas, 'kpis': global_kpis, 'demo': getattr(settings, 'YAPE_DEMO', False),
     })
 

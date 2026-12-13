@@ -1,0 +1,100 @@
+<form method="post" enctype="multipart/form-data" id="form-firma">
+  {% csrf_token %}
+  {{ form.firma_base64 }}
+  {% if form.errors %}<div role="alert" class="alert alert-danger small">{{ form.errors }}</div>{% endif %}
+  <div class="btn-group mb-3 w-100" role="group" aria-label="Método de firma">
+    <input type="radio" class="btn-check" name="metodo" id="metodo-trazo" value="trazo" checked>
+    <label class="btn btn-outline-primary" for="metodo-trazo"><i class="bi bi-pen"></i> Dibujar firma</label>
+    <input type="radio" class="btn-check" name="metodo" id="metodo-imagen" value="imagen">
+    <label class="btn btn-outline-primary" for="metodo-imagen"><i class="bi bi-upload"></i> Subir imagen</label>
+  </div>
+  <div id="tab-dibujar">
+    <div class="border rounded-3 bg-white position-relative overflow-hidden">
+      <canvas id="canvas-firma" width="600" height="230" aria-label="Recuadro para dibujar la firma"
+              class="w-100 d-block" style="cursor:crosshair;touch-action:none;user-select:none"></canvas>
+      <div class="position-absolute start-0 end-0 mx-4 border-bottom border-secondary opacity-50" style="bottom:18%;pointer-events:none"></div>
+    </div>
+    <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 my-2">
+      <small class="text-muted">Firma con el mouse, el dedo o un lápiz táctil.</small>
+      <div class="btn-group btn-group-sm">
+        <button type="button" class="btn btn-outline-secondary" id="deshacer-firma">Deshacer</button>
+        <button type="button" class="btn btn-outline-secondary" id="btn-limpiar-firma">Limpiar</button>
+      </div>
+    </div>
+  </div>
+  <div id="tab-subir" class="mb-3" hidden>
+    <label for="{{ form.firma.id_for_label }}" class="form-label">{{ form.firma.label }}</label>
+    {{ form.firma }}
+    <small class="text-muted">PNG o JPG de hasta 3 MB sobre fondo blanco.</small>
+  </div>
+  <button type="submit" class="btn btn-primary w-100 mt-2" id="guardar-firma">Guardar firma</button>
+</form>
+<script>
+(() => {
+  const el = id => document.getElementById(id);
+  const form = el('form-firma'), canvas = el('canvas-firma'), ctx = canvas.getContext('2d');
+  const imagen = form.elements.firma, datos = form.elements.firma_base64;
+  const trazos = [];
+  let puntero = null;
+  ctx.lineWidth = 2.6;
+  ctx.strokeStyle = '#0b2e6b';
+  ctx.lineCap = ctx.lineJoin = 'round';
+
+  function actualizar() {
+    const dibujar = el('metodo-trazo').checked;
+    el('tab-dibujar').hidden = !dibujar;
+    el('tab-subir').hidden = dibujar;
+    imagen.disabled = dibujar;
+    datos.disabled = !dibujar;
+    datos.value = '';
+    el('deshacer-firma').disabled = el('btn-limpiar-firma').disabled = !trazos.length;
+    el('guardar-firma').disabled = dibujar ? !trazos.some(t => t.length > 1) : !imagen.files.length;
+  }
+  function pintar() {
+    ctx.fillStyle = '#fff';
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    for (const trazo of trazos) {
+      ctx.beginPath();
+      ctx.moveTo(...trazo[0]);
+      for (let i = 1; i < trazo.length; i++) ctx.lineTo(...trazo[i]);
+      ctx.stroke();
+    }
+  }
+  function punto(e) {
+    const r = canvas.getBoundingClientRect();
+    return [(e.clientX-r.left)*canvas.width/r.width, (e.clientY-r.top)*canvas.height/r.height];
+  }
+  canvas.addEventListener('pointerdown', e => {
+    if (puntero !== null || e.button !== 0) return;
+    canvas.setPointerCapture(e.pointerId);
+    puntero = e.pointerId;
+    trazos.push([punto(e)]);
+  });
+  canvas.addEventListener('pointermove', e => {
+    if (e.pointerId !== puntero) return;
+    const trazo = trazos[trazos.length-1], p = punto(e);
+    const ultimo = trazo[trazo.length-1];
+    if (ultimo[0] === p[0] && ultimo[1] === p[1]) return;
+    trazo.push(p);
+    ctx.beginPath();
+    ctx.moveTo(...ultimo);
+    ctx.lineTo(...p);
+    ctx.stroke();
+  });
+  function terminar(e) {
+    if (e.pointerId !== puntero) return;
+    puntero = null;
+    if (trazos[trazos.length-1].length === 1) trazos.pop();
+    actualizar();
+  }
+  for (const evento of ['pointerup','pointercancel','lostpointercapture']) canvas.addEventListener(evento, terminar);
+  el('deshacer-firma').onclick = () => { puntero = null; trazos.pop(); pintar(); actualizar(); };
+  el('btn-limpiar-firma').onclick = () => { puntero = null; trazos.length = 0; pintar(); actualizar(); };
+  form.addEventListener('change', actualizar);
+  form.addEventListener('submit', () => {
+    if (!datos.disabled) datos.value = canvas.toDataURL('image/png');
+  });
+  pintar();
+  actualizar();
+})();
+</script>
