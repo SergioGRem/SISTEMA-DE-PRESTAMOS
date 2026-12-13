@@ -28,6 +28,9 @@ def recibir(request):
         datos = json.loads(request.body)
         evento = datos['evento']
         nombre = datos['pagador']
+        operacion = datos.get('numero_operacion', '')
+        if not isinstance(operacion, str) or not re.fullmatch('[0-9]{6,12}', operacion) or len(set(operacion)) == 1:
+            operacion = ''
         fecha = datetime.fromtimestamp(int(datos['instante']) / 1000, tz=tz.utc)
         if (not re.fullmatch('[0-9a-f]{64}', evento) or datos['centimos'] != 100
                 or not isinstance(nombre, str) or not 1 <= len(nombre.strip()) <= 80
@@ -38,7 +41,8 @@ def recibir(request):
     agencia = Agencia.objects.filter(codigo=settings.YAPE_AGENCIA).first()
     if not agencia:
         return JsonResponse({'error': 'Sede pendiente de configuración.'}, status=409)
-    _, nuevo = AvisoYape.objects.get_or_create(evento=evento, defaults={'agencia': agencia, 'pagador': nombre.strip(), 'instante': fecha})
+    _, nuevo = AvisoYape.objects.get_or_create(evento=evento, defaults={
+        'agencia': agencia, 'pagador': nombre.strip(), 'instante': fecha, 'numero_operacion': operacion})
     return JsonResponse({'recibido': True}, status=201 if nuevo else 200)
 
 @login_required
@@ -50,7 +54,7 @@ def pendientes(request):
                                       agencia__codigo=settings.YAPE_AGENCIA)
     if not request.user.es_admin:
         avisos = avisos.filter(agencia_id=request.user.agencia_id)
-    datos = list(avisos.order_by('-instante').values('id','pagador','instante')[:80])
+    datos = list(avisos.order_by('-instante', '-pk').values('id','pagador','instante','numero_operacion')[:80])
     respuesta = JsonResponse({'avisos': datos})
     respuesta['Cache-Control'] = 'no-store'
     return respuesta

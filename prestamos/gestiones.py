@@ -112,11 +112,11 @@ def correo_demo(request, pk):
         raise Http404
     pago = get_object_or_404(Pago, pk=pk, anulado=False)
     exigir_sede(request.user, pago.agencia_id, pago.prestamo.agencia_id)
-    email = EmailMessage('Préstamos Castillo · Demostración', 'Se adjuntan la constancia y el cronograma académicos.',
+    email = EmailMessage('Préstamos Castillo · Documentos de pago', 'Se adjuntan la constancia de pago y el cronograma de cuotas.',
                          'demo@prestamoscastillo.invalid', ['cliente@example.invalid'], connection=EmailBackend())
     email.attach('constancia.pdf', pdf_comprobante(pago, enlace_recibo(request, pago)), 'application/pdf')
     email.attach('cronograma.pdf', pdf_cronograma(pago.prestamo), 'application/pdf')
     email.send()
     registrar_evento('CORREO_SIMULADO', entidad='Pago', referencia=pago.pk, request=request)
-    messages.success(request, 'Correo de prueba preparado en memoria con dos PDF. Sin envío externo.')
+    messages.success(request, 'Correo preparado con dos documentos PDF. No se realizó ningún envío.')
     return redirect('comprobante', pk)

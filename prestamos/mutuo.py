@@ -1,6 +1,8 @@
-"""Copias del formulario del docente. Nunca usar el ejemplar firmado como plantilla."""
+"""Contrato Castillo. La página con firma preimpresa permanece en el modelo privado."""
 import hashlib
 import io
+import re
+import unicodedata
 from pathlib import Path
 
 from django.core.exceptions import ValidationError
@@ -12,7 +14,45 @@ from .servicios import hoy
 
 PLANTILLA = Path(__file__).with_name('plantillas') / 'mutuo_castillo.pdf'
 HUELLA = 'c729e93ed215761212899d58667d9c86a32bd33e591c2fdfbfe8bb0cf74c4aa7'
+MODELO_PRIVADO = Path(__file__).resolve().parent.parent / 'Contrato.pdf'
+HUELLA_PRIVADA = 'd7ed5ef98dc56e1d1ec723fccc2d9f99e7ed4a6c3c6f95b00694817036a24ff6'
 MESES = 'enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre'.split()
+
+
+def validar_ejemplar(p, archivo):
+    """Comprueba la correspondencia documental. Las firmas se revisan manualmente."""
+    if not archivo or len(archivo) > 8 * 1024 * 1024 or not archivo.startswith(b'%PDF-') or b'%%EOF' not in archivo[-1024:]:
+        raise ValidationError('Adjunte el contrato completo en PDF de hasta 8 MB.')
+    castillo = 'RUC 10190981245' in p.empresa_snapshot
+    try:
+        pdf = PdfReader(io.BytesIO(archivo))
+        if pdf.is_encrypted:
+            raise ValidationError('Adjunte un PDF sin contraseña.')
+        if castillo and len(pdf.pages) != 3:
+            raise ValidationError('El contrato de Préstamos Castillo debe contener exactamente tres páginas.')
+        paginas = [' '.join(unicodedata.normalize('NFKC', pg.extract_text()).upper().split())
+                   for pg in pdf.pages]
+    except ValidationError:
+        raise
+    except Exception as exc:
+        raise ValidationError('No se pudo leer el PDF. Revise el archivo adjunto.') from exc
+    if not paginas or not any(paginas):
+        raise ValidationError('Se requiere un PDF con texto legible. Si es un escaneo, aplique reconocimiento de texto.')
+    if castillo and ('CONTRATO DE MUTUO DINERARIO' not in paginas[0] or
+                     'CLÁUSULA SEXTA' not in paginas[1] or 'GERENTE GENERAL' not in paginas[2]):
+        raise ValidationError('Revise el contenido y el orden de las tres páginas del contrato.')
+    if not re.search(r'(?<!\w)' + re.escape(p.codigo.upper()) + r'(?!\w)', paginas[0]):
+        raise ValidationError(f'El archivo debe corresponder al préstamo {p.codigo}.')
+
+
+def adjunto_observado(p):
+    if not p.ejemplar_firmado:
+        return False
+    try:
+        validar_ejemplar(p, bytes(p.ejemplar_firmado))
+    except ValidationError:
+        return True
+    return False
 
 
 def contrato_castillo(p):
@@ -26,15 +66,21 @@ def contrato_castillo(p):
     identidad = f'{cliente.nombre_completo}, con {cliente.tipo_documento} {cliente.documento}.'
     if cliente.empresa:
         identidad += f' Representante {cliente.nombres} {cliente.apellido_paterno} {cliente.apellido_materno}, DNI {dni}.'
-    etiqueta = 'BORRADOR' if not p.pk else 'COPIA PARA REVISIÓN'
+    paginas = list(doc.pages)
+    etiqueta = 'BORRADOR' if not p.pk else 'COPIA SIN FIRMAS'
+    if p.pk and p.estado == p.PENDIENTE and MODELO_PRIVADO.is_file():
+        original = MODELO_PRIVADO.read_bytes()
+        if hashlib.sha256(original).hexdigest() == HUELLA_PRIVADA:
+            paginas[2] = PdfReader(io.BytesIO(original)).pages[2]
+            etiqueta = 'FIRMA PREIMPRESA DEL PRESTAMISTA'
     datos = io.BytesIO()
     hoja = Canvas(datos, pagesize=(596, 842))
 
     for pagina in range(3):
         hoja.setFont('Helvetica-Bold', 8)
         hoja.setFillColorRGB(.18, .27, .35)
-        hoja.drawString(85, 802, 'USO ACADÉMICO   /   ' + etiqueta)
-        hoja.drawRightString(511, 802, 'SIN FIRMA   /   NO ACREDITA DESEMBOLSO')
+        hoja.drawString(85, 802, 'PRÉSTAMOS CASTILLO   /   ' + etiqueta)
+        hoja.drawRightString(511, 802, 'NO ACREDITA DESEMBOLSO')
         hoja.setFillColorRGB(0, 0, 0)
         if pagina == 0:
             if p.pk:
@@ -67,7 +113,7 @@ def contrato_castillo(p):
     hoja.save()
     campos = PdfReader(datos)
     salida = PdfWriter()
-    for pg, capa in zip(doc.pages, campos.pages, strict=True):
+    for pg, capa in zip(paginas, campos.pages, strict=True):
         salida.add_page(pg).merge_page(capa)
     salida.add_metadata({'/Title': f'Contrato de mutuo dinerario · {p.codigo}', '/Author': 'Préstamos Castillo'})
     archivo = io.BytesIO()

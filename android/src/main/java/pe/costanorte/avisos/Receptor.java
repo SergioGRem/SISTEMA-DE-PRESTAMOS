@@ -42,6 +42,8 @@ public class Receptor extends NotificationListenerService {
             String evento=huella(sbn.getKey()+"|"+hora+"|"+nombre);
             JSONObject aviso=new JSONObject().put("evento",evento).put("instante",hora)
                 .put("centimos",100).put("pagador",nombre);
+            String operacion=Operacion.extraer(titulo+"\n"+cuerpo);
+            if(!operacion.isEmpty()) aviso.put("numero_operacion",operacion);
             getSharedPreferences("pendientes",0).edit().putString(evento,aviso.toString()).apply();
             cola.execute(this::enviarPendientes);
         }catch(Exception ignored){ /* Un aviso no reconocido nunca crea un cobro. */ }

@@ -3,7 +3,7 @@
 {% block contenido %}
 <h3 class="fw-bold">Atención y seguimiento</h3>
 <p>Registro interno de reclamos, solicitudes de privacidad, controles y compromisos de pago. Verifica los plazos y el canal de respuesta. Registrar una actuación no la envía al cliente.</p>
-{% if demo_academica %}<div class="alert alert-info">Ejercicio académico · Usa datos ficticios. La fecha de seguimiento se registra manualmente.</div>{% endif %}
+{% if demo_academica %}<div class="alert alert-info">Utilice datos ficticios en el entorno de pruebas. La fecha de seguimiento se registra manualmente.</div>{% endif %}
 <div class="row g-3"><div class="col-lg-4">
 <form method="post" class="card p-3">{% csrf_token %}
 <h5>Nueva gestión</h5>

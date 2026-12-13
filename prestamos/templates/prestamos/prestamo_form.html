@@ -7,7 +7,7 @@
     TEA {{ config.tea }}% · {% if config.dias_entre_cuotas == 30 %}cuotas mensuales{% else %}cuotas cada {{ config.dias_entre_cuotas }} días{% endif %} ·
     plazo {{ config.plazo_minimo }} a {{ config.plazo_maximo }} meses ·
     mínimo {{ config.monto_minimo_vigente|soles }} · hasta {{ config.limite_solicitud|soles }} según cupo disponible ·
-    mora {% if demo_academica %}académica {% endif %}del {{ config.mora_diaria }}% diario.
+    mora del {{ config.mora_diaria }}% diario.
     Los campos con <span class="text-danger fw-bold">*</span> son obligatorios. El cronograma oficial se genera al confirmar el desembolso.
   </p>
   <form method="post" id="solicitud" novalidate>{% csrf_token %}
@@ -56,13 +56,13 @@
       <p class="small text-muted mt-2 mb-0">El anexo 3, constancia de desembolso, se habilita al entregar el dinero. El número de contrato se asigna al registrar la solicitud.</p>
       <div class="small text-danger mt-2" role="alert" id="aviso-previa"></div>
     </section>
-    <label class="form-label fw-semibold">Condiciones del ejercicio académico</label>
-    <p class="small text-muted">Estas reglas de simulación se presentan por separado. Revisa el contrato completo y sus anexos antes de continuar.</p>
+    <label class="form-label fw-semibold">Condiciones de la solicitud</label>
+    <p class="small text-muted">Revise con el cliente las condiciones de pago, el contrato y los anexos disponibles antes de registrar la solicitud. Estas condiciones se presentan por separado y no modifican el contrato de mutuo.</p>
     <div class="border rounded p-2 mb-2 bg-light small" style="max-height:200px;overflow:auto;white-space:pre-line">{{ config.condiciones_vigentes }}</div>
     <div class="form-check mb-3">
       {{ form.tyc }}
       <label class="form-check-label fw-semibold" for="{{ form.tyc.id_for_label }}">
-        El cliente revisó el contrato, los anexos disponibles y acepta las condiciones de la simulación <span class="text-danger">*</span>
+        El cliente ha revisado el contrato y los anexos disponibles y acepta las condiciones de la solicitud. <span class="text-danger">*</span>
       </label>
       {% for e in form.tyc.errors %}<div class="text-danger small">Debe aceptar los Términos y Condiciones para registrar el préstamo.</div>{% endfor %}
     </div>

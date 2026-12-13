@@ -8,10 +8,8 @@ from dateutil.relativedelta import relativedelta
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import ROUND_HALF_UP, Decimal
-import sys
 
 from django.conf import settings
-from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.db import transaction
@@ -216,7 +214,7 @@ class EstadoCuenta:
         p = self.prestamo
         if p.estado == Prestamo.ACTIVO and self.es_moroso:
             return 'Moroso'
-        return p.get_estado_display()
+        return p.estado_visible
 
     @property
     def color(self):
@@ -334,8 +332,6 @@ def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitad
     )
     registrar_evento('PRESTAMO_CREADO', usuario=usuario, agencia=agencia, entidad='Prestamo',
                      referencia=p.codigo, detalle=f'Cliente {cliente.dni}, monto S/ {p.monto}, {plazo} meses.')
-    if 'test' not in sys.argv:
-        cache.delete_many(['pend_firma_v1:all', f'pend_firma_v1:{agencia.id}'])
     return p
 
 
@@ -368,8 +364,8 @@ def firmar_prestamo(prestamo, gerente, ejemplar=None, *, historico=False):
     if (prestamo.requiere_ejemplar or not historico) and not ejemplar:
         raise ValidationError('Adjunte el contrato completo firmado por el cliente y la empresa.')
     if ejemplar:
-        if not ejemplar.startswith(b'%PDF-') or b'%%EOF' not in ejemplar[-1024:] or len(ejemplar)>8*1024*1024:
-            raise ValidationError('Se requiere un ejemplar PDF de hasta 8 MB.')
+        from .mutuo import validar_ejemplar
+        validar_ejemplar(prestamo, ejemplar)
         prestamo.ejemplar_firmado = ejemplar
     if not gerente.firma:
         raise ValidationError('El firmante debe registrar su firma en "Mi firma" antes de firmar contratos.')
@@ -393,9 +389,7 @@ def firmar_prestamo(prestamo, gerente, ejemplar=None, *, historico=False):
     prestamo.save(update_fields=['contrato_archivado'])
     nota_auto = ' [AUTO-FIRMA DE SOLICITUD PROPIA]' if prestamo.registrado_por_id == gerente.id else ''
     registrar_evento('PRESTAMO_FIRMADO', usuario=gerente, agencia=prestamo.agencia, entidad='Prestamo',
-                     referencia=prestamo.codigo, detalle=('Importación histórica' if historico else 'Pendiente de entrega') + nota_auto)
-    if 'test' not in sys.argv:
-        cache.delete_many(['pend_firma_v1:all', f'pend_firma_v1:{prestamo.agencia_id}'])
+                     referencia=prestamo.codigo, detalle=('Importación histórica' if historico else 'Pendiente de desembolso') + nota_auto)
     return prestamo
 
 
@@ -416,14 +410,35 @@ def caja_abierta(agencia, fecha, usuario):
 
 
 @transaction.atomic
+def corregir_ejemplar(prestamo, usuario, archivo):
+    from .models import AdjuntoObservado
+    from .mutuo import adjunto_observado, validar_ejemplar
+    p = Prestamo.objects.select_for_update().get(pk=prestamo.pk)
+    if not (usuario.es_admin or (usuario.es_gerente and usuario.agencia_id == p.agencia_id)):
+        raise ValidationError('La corrección requiere autorización de gerencia.')
+    if usuario.pk == p.registrado_por_id or not p.fecha_firma or not adjunto_observado(p):
+        raise ValidationError('No procede la corrección de este expediente.')
+    validar_ejemplar(p, archivo)
+    if archivo == p.contrato_archivado:
+        raise ValidationError('Adjunte el ejemplar firmado por el cliente, no la copia de referencia.')
+    anterior = AdjuntoObservado.objects.create(prestamo=p, archivo=p.ejemplar_firmado, corregido_por=usuario)
+    p.ejemplar_firmado = archivo
+    p.save(update_fields=['ejemplar_firmado'])
+    registrar_evento('CORRECCION_EJEMPLAR', usuario=usuario, agencia=p.agencia, entidad='Prestamo',
+                     referencia=p.codigo, detalle=f'Adjunto observado conservado con número {anterior.pk}')
+
+
+@transaction.atomic
 def desembolsar(prestamo, usuario):
     from .models import MovimientoCaja
     from .operaciones import efectivo
     if not getattr(settings, 'YAPE_DEMO', False):
-        raise ValidationError('El desembolso en efectivo está habilitado solo en la demostración.')
+        raise ValidationError('El desembolso en efectivo no está habilitado en este entorno.')
     p = Prestamo.objects.select_for_update().get(pk=prestamo.pk)
     if p.estado != Prestamo.PENDIENTE or not p.fecha_firma or not p.ejemplar_firmado:
-        raise ValidationError('El préstamo debe estar firmado y pendiente de entrega.')
+        raise ValidationError('El préstamo debe estar firmado y pendiente de desembolso.')
+    from .mutuo import validar_ejemplar
+    validar_ejemplar(p, bytes(p.ejemplar_firmado))
     ag = Agencia.objects.select_for_update().get(pk=p.agencia_id)
     fecha = hoy()
     j = caja_abierta(ag, fecha, usuario)
@@ -432,12 +447,11 @@ def desembolsar(prestamo, usuario):
     if p.fecha_solicitada != fecha and not Configuracion.obtener().modo_pruebas:
         raise ValidationError('Cambió la fecha pactada. Revise el contrato antes de entregar.')
     MovimientoCaja.objects.create(jornada=j, prestamo=p, usuario=usuario, monto=-p.monto,
-                                   motivo=f'Desembolso académico {p.codigo}')
+                                   motivo=f'Desembolso del préstamo {p.codigo}')
     _activar(p, p.fecha_solicitada or fecha)
     p.save(update_fields=['estado', 'fecha_prestamo', 'cuota_fija'])
     registrar_evento('DESEMBOLSO', usuario=usuario, agencia=ag, entidad='Prestamo',
                      referencia=p.codigo, detalle=f'Caja {j.pk} · S/ {p.monto}')
-    cache.delete_many(['pend_firma_v1:all', f'pend_firma_v1:{ag.pk}'])
     return p
 
 
@@ -453,8 +467,6 @@ def rechazar_prestamo(prestamo, gerente, motivo):
     prestamo.save(update_fields=['estado', 'motivo_rechazo'])
     registrar_evento('PRESTAMO_RECHAZADO', usuario=gerente, agencia=prestamo.agencia, entidad='Prestamo',
                      referencia=prestamo.codigo, detalle=motivo)
-    if 'test' not in sys.argv:
-        cache.delete_many(['pend_firma_v1:all', f'pend_firma_v1:{prestamo.agencia_id}'])
 
 
 @transaction.atomic
@@ -535,8 +547,10 @@ def registrar_pago(prestamo, monto, medio, usuario, monto_recibido=None,
                 instante__gte=timezone.now()-timedelta(hours=24)).first()
             if not aviso or aviso.pago_id:
                 raise ValidationError('Seleccione un aviso Android vigente y sin asignar de esta sede.')
+            if aviso.numero_operacion and aviso.numero_operacion != numero_operacion:
+                raise ValidationError('El número de operación no coincide con el aviso de Yape.')
             if Pago.objects.filter(medio=medio, numero_operacion=numero_operacion, importe_real_demo__isnull=False).exists():
-                raise ValidationError('Ya se utilizó esta operación de Yape, incluso si se anuló su aplicación académica.')
+                raise ValidationError('Ya se utilizó esta operación de Yape, aunque se haya anulado el registro.')
         if Pago.objects.filter(anulado=False, medio=medio, banco='', numero_operacion=numero_operacion).exists():
             raise ValidationError('Ese número de operación de Yape ya fue registrado en otro pago.')
     elif medio == Pago.TRANSFERENCIA:
@@ -554,7 +568,7 @@ def registrar_pago(prestamo, monto, medio, usuario, monto_recibido=None,
         raise ValidationError(f'El monto excede la deuda total (S/ {ec.total_adeudado}).')
     from .finanzas import distribuir
     if prepago and not getattr(settings, 'YAPE_DEMO', False):
-        raise ValidationError('El cálculo de prepago está disponible en la demostración académica.')
+        raise ValidationError('El cálculo de prepago no está habilitado en este entorno.')
     lineas, ahorro = distribuir(ec, monto, prepago)
 
     agencia_id = usuario.agencia_id or prestamo.agencia_id

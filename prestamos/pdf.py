@@ -47,7 +47,7 @@ def _tabla(datos, anchos, cabecera=True):
 
 def _encabezado(config, titulo):
     return [
-        *([Paragraph('<b>DEMOSTRACIÓN ACADÉMICA · SIN VALOR COMERCIAL</b>', CENTRO)]
+        *([Paragraph('<b>DOCUMENTO DE REFERENCIA · SIN VALOR COMERCIAL</b>', CENTRO)]
           if getattr(settings, 'YAPE_DEMO', False) else []),
         Paragraph(f'<b>{escape(config.nombre_empresa)}</b>', CENTRO),
         Paragraph(f'RUC {escape(config.ruc)} - {escape(config.direccion_empresa)}', CENTRO),
@@ -117,8 +117,8 @@ def pdf_comprobante(pago, url_verificacion=''):
     el.append(Spacer(1, 2 * mm))
     lineas = [f'<b>TOTAL PAGADO: {_soles(pago.monto)}</b>', f'Medio de pago: {pago.get_medio_display()}']
     if pago.importe_real_demo:
-        lineas[0] = f'<b>DEMOSTRACIÓN · Yape real: {_soles(pago.cobrado)}</b>'
-        lineas.append(f'Aplicado a cartera académica: {_soles(pago.monto)}')
+        lineas[0] = f'<b>Importe recibido por Yape: {_soles(pago.cobrado)}</b>'
+        lineas.append(f'Aplicado al préstamo: {_soles(pago.monto)}')
     if pago.prepago:
         lineas.append(f'Prepago · Interés descontado: {_soles(pago.ahorro_interes)}')
     if pago.medio == 'EFECTIVO':
@@ -164,16 +164,16 @@ def pdf_cierre_caja(fecha, agencia, resumen, por_cajero, pagos, emitido_por, jor
         for mov in jornada.movimientos.all():
             el.append(Paragraph(escape(mov.motivo)+' · '+_soles(mov.monto), NORMAL))
     if resumen['demo']:
-        el.append(Paragraph('Arqueo académico · Importes aplicados a los préstamos', SUB))
+        el.append(Paragraph('Arqueo de caja · Importes aplicados a los préstamos', SUB))
         el.append(Paragraph(
             f"Yape real registrado por separado: {_soles(resumen['yape_real'])}. "
             f"De ese importe, {_soles(resumen['yape_real_anulado'])} corresponde a aplicaciones anuladas. "
-            "La anulación académica no acredita una devolución.", NORMAL))
+            "La anulación del registro no acredita la devolución del dinero.", NORMAL))
     el.append(Paragraph('Resumen por medio de pago (pagos vigentes)', SUB))
     el.append(_tabla([
         ['Medio de pago', 'Operaciones', 'Monto recaudado'],
         ['Efectivo en ventanilla', resumen['n_efectivo'], _soles(resumen['efectivo'])],
-        ['Yape académico' if resumen['demo'] else 'Yape', resumen['n_yape'], _soles(resumen['yape'])],
+        ['Yape', resumen['n_yape'], _soles(resumen['yape'])],
         ['Transferencia bancaria', resumen['n_transferencia'], _soles(resumen['transferencia'])],
         ['TOTAL RECAUDADO', resumen['n_total'], _soles(resumen['total'])],
     ], [70 * mm, 40 * mm, 60 * mm]))

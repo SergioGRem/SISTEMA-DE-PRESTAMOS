@@ -1,34 +1,134 @@
-<section class="alert alert-info" id="android-avisos" data-url="{% url 'yape_pendientes' %}">
-  <strong>Demostración · Cobro real S/ 1,00</strong>
-  <p>El monto del formulario se aplica al préstamo académico. Verifica el movimiento en tu Yape y elige el aviso de quien pagó.</p>
-  <label for="aviso-android">Aviso del teléfono receptor</label>
-  <select id="aviso-android" class="form-select" name="aviso_android"><option value="">Selecciona un aviso recibido</option></select>
-  <small aria-live="polite" id="estado-android">Esperando el aviso del Android…</small>
+<section class="mb-3" id="android-avisos" data-url="{% url 'yape_pendientes' %}">
+  <input type="hidden" name="aviso_android" id="aviso-android">
+  <div id="estado-android" role="status" aria-live="polite" aria-atomic="true">
+    <div id="esperando-yape" class="rounded-3 border p-4 text-center" style="background:#faf6ff;color:#65257b">
+      <span class="spinner-border spinner-border-sm me-2" aria-hidden="true"></span>
+      <strong class="fs-5" id="titulo-espera">Esperando Yape…</strong>
+      <div class="small mt-1" id="nota-espera">El aviso aparecerá aquí automáticamente.</div>
+    </div>
+    <div id="recibido-yape" class="rounded-3 border border-success p-3 mb-2 bg-success bg-opacity-10 text-success" hidden>
+      <div class="d-flex align-items-center gap-3 flex-wrap">
+        <i class="bi bi-check-circle-fill fs-1" aria-hidden="true"></i>
+        <div class="flex-grow-1 text-break">
+          <strong class="small">AVISO DE YAPE RECIBIDO</strong>
+          <div id="pagador-yape" class="fs-4 fw-bold text-dark"></div>
+          <div id="hora-yape" class="small"></div>
+        </div>
+        <strong class="fs-2 text-nowrap">S/ 1.00</strong>
+      </div>
+    </div>
+  </div>
+  <div id="revision-yape" hidden>
+    <div id="alternativas-yape" class="mb-2" hidden>
+      <label for="elegir-yape" class="form-label fw-semibold">Avisos disponibles en esta sede</label>
+      <select id="elegir-yape" class="form-select"></select>
+    </div>
+    <label class="d-flex align-items-start gap-2 small fw-semibold">
+      <input class="form-check-input flex-shrink-0" type="checkbox" id="verificado-yape" name="verificado_yape" value="si">
+      Verifiqué en Yape el pagador, la hora y el importe. Este abono corresponde a {{ p.codigo }}.
+    </label>
+  </div>
+  {% for e in form.aviso_android.errors %}<div class="text-danger small">{{ e }}</div>{% endfor %}
 </section>
 <script>
-(() => {
-  const root = document.getElementById('android-avisos');
-  const select = document.getElementById('aviso-android');
-  const estado = document.getElementById('estado-android');
-  async function actualizar() {
-    if (!root.getClientRects().length) return;
+document.addEventListener('DOMContentLoaded', () => {
+  const el = id => document.getElementById(id);
+  const form = el('form-pago'), medio = el('id_medio'), op = el('id_numero_operacion');
+  const boton = form.querySelector('button[type="submit"]'), normal = boton.innerHTML;
+  const elegir = el('elegir-yape'), verificar = el('verificado-yape'), aviso = el('aviso-android');
+  const activo = () => medio.value === 'YAPE';
+  const momento = a => new Date(a.instante).toLocaleString('es-PE', {
+    timeZone:'America/Lima', day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit', second:'2-digit'
+  });
+  let lista = [], actual = null, consulta = null, conectado = false;
+
+  function bloquear() {
+    if (form.dataset.enviando) return;
+    const valido = /^[0-9]{6,12}$/.test(op.value) && new Set(op.value).size > 1;
+    aviso.value = activo() && conectado && actual && verificar.checked ? actual.id : '';
+    boton.disabled = activo() && (!aviso.value || !valido);
+    if (!boton.disabled) boton.innerHTML = normal;
+    else boton.textContent = !conectado ? 'Conectando con caja…' : !actual ? 'Esperando Yape…'
+      : !verificar.checked ? 'Verifique el abono en Yape' : 'Ingrese el número de operación';
+  }
+
+  function presentar(a) {
+    actual = a;
+    verificar.checked = false;
+    delete form.dataset.confirmado;
+    op.value = a?.numero_operacion || '';
+    op.readOnly = Boolean(op.value);
+    el('esperando-yape').hidden = Boolean(a);
+    el('recibido-yape').hidden = el('revision-yape').hidden = !a;
+    if (a) {
+      elegir.value = String(a.id);
+      el('pagador-yape').textContent = a.pagador;
+      el('hora-yape').textContent = momento(a);
+    }
+    if (activo()) el('help-operacion').textContent = op.readOnly
+      ? 'Número incluido en el aviso de Yape. Compárelo con el comprobante.'
+      : 'Ingrese los 6 a 12 dígitos del comprobante si el aviso no incluye el número.';
+    bloquear();
+  }
+
+  async function consultar() {
+    if (!activo() || consulta) return;
+    const control = new AbortController();
+    consulta = control;
+    const limite = setTimeout(() => control.abort(), 7500);
     try {
-      const respuesta = await fetch(root.dataset.url, {cache: 'no-store'});
-      if (!respuesta.ok) throw Error();
-      const {avisos} = await respuesta.json();
-      const previo = select.value;
-      select.replaceChildren(new Option('Selecciona un aviso recibido', ''));
-      for (const aviso of avisos) {
-        const hora = new Date(aviso.instante).toLocaleTimeString('es-PE');
-        select.add(new Option(hora + ' · ' + aviso.pagador + ' · S/ 1,00', aviso.id));
+      const r = await fetch(el('android-avisos').dataset.url, {cache:'no-store', signal:control.signal});
+      if (!r.ok) throw Error();
+      const {avisos} = await r.json();
+      if (consulta !== control || !activo()) return;
+      conectado = true;
+      el('titulo-espera').textContent = 'Esperando Yape…';
+      el('nota-espera').textContent = 'El aviso aparecerá aquí automáticamente.';
+      if (JSON.stringify(lista) !== JSON.stringify(avisos)) {
+        lista = avisos;
+        elegir.replaceChildren(...lista.map(a => new Option(a.pagador + ' · ' + momento(a), a.id)));
+        el('alternativas-yape').hidden = lista.length < 2;
+        const conservar = lista.find(a => a.id === actual?.id);
+        if (conservar && (verificar.checked || op.value || conservar === lista[0])) {
+          elegir.value = String(actual.id);
+        } else presentar(lista[0] || null);
       }
-      select.value = previo;
-      estado.textContent = avisos.length ? avisos.length + ' aviso(s) por asignar' : 'Esperando un pago de S/ 1 desde Android…';
+      bloquear();
     } catch {
-      estado.textContent = 'No se pudo consultar la caja. Reintentando…';
+      if (consulta !== control) return;
+      conectado = false;
+      lista = [];
+      presentar(null);
+      el('titulo-espera').textContent = 'Sin conexión con caja';
+      el('nota-espera').textContent = 'Reintentando automáticamente. No repita el pago.';
+    } finally {
+      clearTimeout(limite);
+      if (consulta === control) consulta = null;
     }
   }
-  setInterval(actualizar, 3000);
-  actualizar();
-})();
+  elegir.addEventListener('change', () => presentar(lista.find(a => String(a.id) === elegir.value)));
+  verificar.addEventListener('change', bloquear);
+  op.addEventListener('input', bloquear);
+  form.addEventListener('submit', e => {
+    if (!activo()) return;
+    bloquear();
+    if (boton.disabled) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      delete form.dataset.confirmado;
+    }
+  }, true);
+  function iniciar() {
+    consulta?.abort();
+    consulta = null;
+    conectado = false;
+    lista = [];
+    if (activo() || actual) presentar(null);
+    bloquear();
+    consultar();
+  }
+  medio.addEventListener('change', iniciar);
+  iniciar();
+  setInterval(consultar, 3000);
+});
 </script>

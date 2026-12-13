@@ -67,6 +67,11 @@
   const msgSunat = document.getElementById('msg-sunat');
   const spnSunat = document.getElementById('spn-sunat');
   const icoSunat = document.getElementById('ico-sunat');
+  const titular = document.getElementById('id_razon_social');
+  rucInp.addEventListener('input', () => {
+    titular.value = '';
+    msgSunat.replaceChildren();
+  });
 
   btnSunat.addEventListener('click', async () => {
     const ruc = (rucInp.value || '').trim();
@@ -74,14 +79,20 @@
     try {
       const r = await fetch(`{% url 'api_sunat_ruc' %}?ruc=${encodeURIComponent(ruc)}`);
       const d = await r.json();
+      if (rucInp.value.trim() !== ruc) return;
+      const aviso = document.createElement('div');
+      aviso.className = 'alert py-2 px-3 small mb-0';
       if (d.ok) {
-        document.getElementById('id_nombre_empresa').value = d.razon_social;
+        titular.value = d.razon_social || '';
         if (d.direccion) document.getElementById('id_direccion_empresa').value = d.direccion;
         const badgeCls = (d.estado === 'ACTIVO' && d.condicion === 'HABIDO') ? 'alert-success' : 'alert-warning';
-        msgSunat.innerHTML = `<div class="alert ${badgeCls} py-2 px-3 small mb-0"><i class="bi bi-patch-check-fill me-1"></i><b>SUNAT:</b> ${d.razon_social} · Estado: <b>${d.estado || '-'}</b> · Condición: <b>${d.condicion || '-'}</b></div>`;
+        aviso.classList.add(badgeCls);
+        aviso.textContent = `SUNAT · ${titular.value} · Estado ${d.estado || '-'} · Condición ${d.condicion || '-'}`;
       } else {
-        msgSunat.innerHTML = `<div class="alert alert-danger py-2 px-3 small mb-0"><i class="bi bi-exclamation-triangle-fill me-1"></i>${d.mensaje}</div>`;
+        aviso.classList.add('alert-danger');
+        aviso.textContent = d.mensaje;
       }
+      msgSunat.replaceChildren(aviso);
     } catch (_) {
       msgSunat.innerHTML = `<div class="alert alert-secondary py-1 px-2 small mb-0">No se pudo conectar con SUNAT.</div>`;
     } finally {

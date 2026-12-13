@@ -101,7 +101,11 @@
           <li class="nav-item"><a class="nav-link" href="{% url 'gestiones' %}">Atención</a></li>
           {% if pendientes_firma %}
             <li class="nav-item"><a class="nav-link text-warning fw-semibold" href="{% url 'inicio' %}?estado=PENDIENTE">
-              <i class="bi bi-pen me-1"></i>Pendientes <span class="badge bg-warning text-dark ms-1">{{ pendientes_firma }}</span></a></li>
+              <i class="bi bi-pen me-1"></i>Por firmar <span class="badge bg-warning text-dark ms-1">{{ pendientes_firma }}</span></a></li>
+          {% endif %}
+          {% if pendientes_desembolso %}
+            <li class="nav-item"><a class="nav-link text-info fw-semibold" href="{% url 'inicio' %}?estado=DESEMBOLSO">
+              <i class="bi bi-cash-stack me-1"></i>Por desembolsar <span class="badge bg-info text-dark ms-1">{{ pendientes_desembolso }}</span></a></li>
           {% endif %}
           {% if user.es_gerente or user.es_admin %}
             <li class="nav-item"><a class="nav-link" href="{% url 'panel_gerencial' %}"><i class="bi bi-graph-up-arrow me-1"></i>Gerencia</a></li>
@@ -116,7 +120,7 @@
                 <li><a class="dropdown-item" href="{% url 'usuarios_lista' %}"><i class="bi bi-person-badge me-2"></i>Personal por Sede</a></li>
                 <li><a class="dropdown-item" href="{% url 'bitacora_lista' %}"><i class="bi bi-activity me-2"></i>Bitácora de Auditoría</a></li>
                 <li><hr class="dropdown-divider"></li>
-                <li><a class="dropdown-item text-warning" href="{% url 'modo_pruebas' %}"><i class="bi bi-sliders me-2"></i>Modo Pruebas (Clase)</a></li>
+                <li><a class="dropdown-item text-warning" href="{% url 'modo_pruebas' %}"><i class="bi bi-sliders me-2"></i>Configuración de pruebas</a></li>
               </ul>
             </li>
           {% endif %}
@@ -126,7 +130,7 @@
             <i class="bi bi-person-circle me-1"></i>{{ user }} · <b>{{ user.get_rol_display }}</b>
             {% if user.agencia %} · <i class="bi bi-geo-alt-fill text-info"></i> {{ user.agencia }}{% endif %}
             · <i class="bi bi-calendar3 ms-1"></i> {{ fecha_sistema|date:"d/m/Y" }}
-            {% if config.modo_pruebas %}<span class="badge bg-warning text-dark ms-1">Simulación{% if config.fecha_simulada %} · Fecha simulada{% endif %}</span>{% endif %}
+            {% if config.modo_pruebas %}<span class="badge bg-warning text-dark ms-1">Pruebas{% if config.fecha_simulada %} · Fecha simulada{% endif %}</span>{% endif %}
           </span>
           {% if user.es_gerente or user.es_admin %}
             <a class="btn btn-sm btn-outline-info" href="{% url 'equipo' %}">Firmas del equipo</a>

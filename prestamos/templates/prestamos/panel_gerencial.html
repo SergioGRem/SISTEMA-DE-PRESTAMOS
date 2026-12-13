@@ -9,7 +9,7 @@
 <div>Préstamo de <strong>{{ fila.prestamo__agencia__nombre }}</strong> · Cobro en <strong>{{ fila.agencia__nombre }}</strong> · {{ fila.operaciones }} op. · {{ fila.total|soles }}</div>
 {% empty %}<small>Sin cobros de otras sedes.</small>{% endfor %}
 </section>
-{% if demo %}<p class="alert alert-info">Cartera académica · Los totales reflejan los importes aplicados a los préstamos. Consulta los abonos reales de Yape en Caja.</p>{% endif %}
+{% if demo %}<p class="alert alert-info">Resumen de cartera · Los totales reflejan los importes aplicados a los préstamos. Consulta los abonos reales de Yape en Caja.</p>{% endif %}
 <h4 class="mb-3">Panel Gerencial de Cartera {% if not user.es_admin %}· Agencia {{ user.agencia }}{% else %}· Consolidado 5 Agencias{% endif %}</h4>
 
 <div class="row g-3 mb-4">

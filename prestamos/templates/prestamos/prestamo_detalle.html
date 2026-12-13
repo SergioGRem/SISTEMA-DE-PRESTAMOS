@@ -6,7 +6,7 @@
   <div>
     <h4 class="mb-0 fw-bold">Préstamo {{ p.codigo }}
       <span class="badge {% if ec.color == 'rojo' %}bg-danger{% elif p.estado == 'JUDICIAL' %}bg-dark{% elif p.estado == 'PAGADO' %}bg-secondary{% elif p.estado == 'PENDIENTE' %}bg-warning text-dark{% else %}bg-success{% endif %}">
-        {% if ec %}{{ ec.estado_texto }}{% else %}{{ p.get_estado_display }}{% endif %}</span></h4>
+        {% if ec %}{{ ec.estado_texto }}{% else %}{{ p.estado_visible }}{% endif %}</span></h4>
     <div class="text-muted small mt-1">
       <i class="bi bi-person-vcard me-1"></i>{% if local %}<a href="{% url 'cliente_detalle' p.cliente.pk %}" class="fw-semibold text-decoration-none">{{ p.cliente.nombre_completo }}</a>{% else %}{{ p.cliente.nombre_completo }}{% endif %}
       · {{ p.cliente.tipo_documento }} {{ p.cliente.documento }} · <i class="bi bi-geo-alt me-1"></i>Agencia {{ p.agencia }}
@@ -14,25 +14,28 @@
   </div>
   <div class="d-flex flex-wrap gap-2 no-print">
     {% if puede_pagar and caja_propia %}<a class="btn btn-primary fw-semibold" href="{% url 'pago_nuevo' p.pk %}"><i class="bi bi-cash-coin me-1"></i>Registrar pago</a>{% endif %}
-    {% if local %}<a class="btn btn-outline-dark" target="_blank" href="{% url 'contrato_pdf' p.pk %}"><i class="bi bi-file-earmark-pdf me-1"></i>Contrato PDF</a>
+    {% if local %}
+    {% if p.ejemplar_firmado and not observado %}<a class="btn btn-outline-dark" href="{% url 'contrato_pdf' p.pk %}">Descargar contrato firmado</a>{% endif %}
+    <a class="btn btn-outline-dark" target="_blank" href="{% url 'contrato_pdf' p.pk %}?copia=1"><i class="bi bi-file-earmark-pdf me-1"></i>{% if p.ejemplar_firmado %}Copia del contrato{% elif p.estado == "PENDIENTE" and not p.fecha_firma %}Contrato para firma{% else %}Contrato PDF{% endif %}</a>
     {% if ec or p.estado == "PENDIENTE" %}<a class="btn btn-outline-secondary" target="_blank" href="{% url 'cronograma_pdf' p.pk %}"><i class="bi bi-table me-1"></i>Cronograma PDF</a>{% endif %}
     {% if whatsapp %}<a class="btn btn-success" target="_blank" href="{{ whatsapp }}"><i class="bi bi-whatsapp me-1"></i>Recordar cuota</a>{% endif %}
-    {% if p.ejemplar_firmado %}<a class="btn btn-outline-primary" href="{% url 'contrato_pdf' p.pk %}?original=1">Descargar ejemplar firmado</a>{% endif %}
     {% endif %}
-    {% if puede_firmar and not revision_empresa %}
+    {% if puede_firmar and not revision_empresa or puede_corregir %}
       <form method="post" enctype="multipart/form-data" action="{% url 'prestamo_firmar' p.pk %}"
-            data-confirm-title="Aprobar y firmar contrato"
-            data-confirm="¿Confirma la firma de {{ p.codigo }} por {{ p.monto|soles }}? La entrega se registra después en caja.">{% csrf_token %}
-        <p class="small">La copia del contrato se imprime sin firmas. Adjunta el ejemplar suscrito por ambas partes. La aprobación interna no reproduce la firma del prestamista.</p>
+            data-confirm-title="{% if puede_corregir %}Corregir adjunto{% else %}Aprobar y firmar contrato{% endif %}"
+            data-confirm="{% if puede_corregir %}¿Actualizar el ejemplar de {{ p.codigo }} y conservar el anterior?{% else %}¿Confirma la firma de {{ p.codigo }} por {{ p.monto|soles }}? La entrega se registra después en caja.{% endif %}">{% csrf_token %}
+        {% if puede_corregir %}<input type="hidden" name="corregir" value="si">{% endif %}
+        <p class="small">Adjunte el contrato completo de {{ p.codigo }} en un PDF de hasta 8 MB con texto seleccionable. Si está escaneado, aplique reconocimiento de texto.</p>
         <label class="d-block small">Ejemplar completo firmado por ambas partes (PDF)<input type="file" class="form-control" name="ejemplar" accept="application/pdf" required></label>
-        <button class="btn btn-warning fw-semibold">Aprobar y firmar</button></form>
+        <label class="d-block small my-2"><input type="checkbox" name="firmas_revisadas" value="si" required> He revisado el documento y las firmas del cliente y del prestamista.</label>
+        <button class="btn btn-warning fw-semibold">{% if puede_corregir %}Corregir ejemplar firmado{% else %}Aprobar y firmar{% endif %}</button></form>
     {% endif %}
     {% if puede_entregar and not caja_propia or puede_pagar and not caja_propia and user.rol == 'CAJERO' %}
       <a class="btn btn-outline-secondary" href="{% url 'fondos' %}">Revisar apertura de caja</a>
     {% endif %}
     {% if puede_entregar and caja_propia %}
-      <form method="post" action="{% url 'prestamo_entregar' p.pk %}" data-confirm="¿Registrar la entrega de {{ p.monto|soles }} y descontarla de la caja académica de hoy?">{% csrf_token %}
-        <button class="btn btn-primary">Confirmar desembolso académico · {{ p.monto|soles }}</button>
+      <form method="post" action="{% url 'prestamo_entregar' p.pk %}" data-confirm="¿Registrar la entrega de {{ p.monto|soles }} y descontarla de la caja del día?">{% csrf_token %}
+        <button class="btn btn-primary">Confirmar desembolso · {{ p.monto|soles }}</button>
       </form>
     {% endif %}
     {% if puede_rechazar %}<a class="btn btn-outline-danger" href="{% url 'prestamo_rechazar' p.pk %}"><i class="bi bi-x-circle me-1"></i>Rechazar</a>{% endif %}
@@ -40,13 +43,16 @@
   </div>
 </div>
 
+{% if observado %}
+<div class="alert alert-warning"><strong>Adjunto observado.</strong> No se pudo verificar que el archivo corresponda a este contrato. La copia disponible no acredita la firma del cliente. Gerencia debe adjuntar el ejemplar correcto.{% if p.estado == 'PENDIENTE' %} El desembolso queda pendiente hasta la corrección.{% endif %}</div>
+{% endif %}
 {% if revision_empresa %}
 <section class="card border-warning p-3 mb-3">
-  <h5>Revisión por cambio de prestamista</h5>
-  <p>La aceptación anterior corresponde a Costa Norte. Los PDF muestran la propuesta de Préstamos Castillo. Revisa el contrato y los anexos con el cliente antes de continuar. Se conservan el código, el monto, el plazo y el cupo reservado.</p>
-  <details class="mb-2"><summary>Condiciones académicas de esta solicitud</summary><div class="small" style="white-space:pre-line">{{ p.tyc_texto }}</div></details>
+  <h5>Actualización de la solicitud</h5>
+  <p>La aceptación anterior corresponde a Costa Norte. Para continuar con Préstamos Castillo, revise el contrato y sus anexos con el cliente y registre su conformidad. Se mantienen el número de solicitud, el monto, el plazo y el cupo reservado.</p>
+  <details class="mb-2"><summary>Condiciones de la solicitud</summary><div class="small" style="white-space:pre-line">{{ p.tyc_texto }}</div></details>
   <form method="post" action="{% url 'revisar_empresa' p.pk %}">{% csrf_token %}
-    <label class="d-block mb-2"><input type="checkbox" required name="aceptacion" value="si"> El cliente ha revisado los documentos y acepta continuar con Préstamos Castillo en esta simulación.</label>
+    <label class="d-block mb-2"><input type="checkbox" required name="aceptacion" value="si"> El cliente ha revisado los documentos y acepta continuar el trámite con Préstamos Castillo.</label>
     <button class="btn btn-primary">Registrar nueva aceptación</button>
   </form>
 </section>
@@ -95,7 +101,7 @@
   <div class="col-md-6 col-xl-4"><div class="card p-3 h-100 border-danger"><h6 class="text-danger fw-bold">Solicitud Rechazada</h6><p class="small mb-0">{{ p.motivo_rechazo }}</p></div></div>
   {% elif p.estado == 'PENDIENTE' %}
   <div class="col-md-6 col-xl-4"><div class="card p-3 h-100 border-warning bg-warning bg-opacity-10">
-    <h6 class="fw-bold">{% if p.fecha_firma %}Firmado · Pendiente de entrega{% else %}Pendiente de aprobación y firma{% endif %}</h6>
+    <h6 class="fw-bold">{% if p.fecha_firma %}Contrato firmado · Pendiente de desembolso{% else %}Pendiente de firma{% endif %}</h6>
     <p class="small mb-0">El cronograma se activa cuando el cajero responsable de {{ p.agencia }} confirma la entrega. El cupo ya está reservado.</p>
   </div></div>
   {% endif %}

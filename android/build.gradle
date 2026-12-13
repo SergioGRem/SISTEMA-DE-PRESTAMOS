@@ -2,5 +2,5 @@ plugins { id 'com.android.application' version '9.0.1' }
 android {
     namespace 'pe.costanorte.avisos'
     compileSdk 36
-    defaultConfig { applicationId 'pe.costanorte.avisos'; minSdk 26; targetSdk 35; versionCode 2; versionName '1.1' }
+    defaultConfig { applicationId 'pe.costanorte.avisos'; minSdk 26; targetSdk 35; versionCode 3; versionName '1.2' }
 }

@@ -19,7 +19,7 @@
         {% if ec.proxima %}<tr><td>Próxima cuota N° {{ ec.proxima.cuota.numero }} ({{ ec.proxima.cuota.fecha_vencimiento|date:"d/m/Y" }})</td>
           <td class="text-end">{{ ec.proxima.total_pendiente|soles }}</td></tr>{% endif %}
         <tr class="table-light fw-semibold"><td>Saldo programado</td><td class="text-end">{{ ec.total_adeudado|soles }}</td></tr>
-        {% if yape_demo %}<tr><td>Liquidación académica de hoy</td><td class="text-end">{{ liquidacion|soles }}</td></tr>{% endif %}
+        {% if yape_demo %}<tr><td>Saldo de liquidación al día</td><td class="text-end">{{ liquidacion|soles }}</td></tr>{% endif %}
       </table>
       <div class="d-flex flex-wrap gap-1">
         {% if ec.a_pagar_hoy %}<button type="button" class="btn btn-sm btn-outline-danger fw-semibold" data-monto="{{ ec.a_pagar_hoy|stringformat:'.2f' }}"><i class="bi bi-lightning-charge me-1"></i>Exigible hoy</button>{% endif %}
@@ -68,7 +68,7 @@
       </div>{% endif %}
       <div class="row">
         <div class="col-md-6 mb-3">
-          <label class="form-label fw-semibold">{{ form.monto.label }} <span class="text-danger">*</span></label>
+          <label class="form-label fw-semibold" for="{{ form.monto.id_for_label }}"><span id="etiqueta-monto">{{ form.monto.label }}</span> <span class="text-danger">*</span></label>
           <div class="input-group">
             <span class="input-group-text fw-bold">S/</span>
             {{ form.monto }}
@@ -101,8 +101,9 @@
       </div>
 
       <div data-medio="YAPE" class="panel-medio">
-        {% if yape_demo %}{% include "prestamos/yape_demo.html" %}{% endif %}
-        <div class="yape-box mb-3 shadow-sm">
+        <details class="mb-3" {% if not yape_demo %}open{% endif %}>
+          <summary class="fw-semibold border rounded-3 px-3 py-2" style="color:#742384"><i class="bi bi-qr-code me-2"></i>Ver QR e importe a transferir</summary>
+        <div class="yape-box mt-2 shadow-sm">
           <div class="row align-items-center g-3">
             <div class="col-md-5 text-center">
               {% if config.yape_qr %}
@@ -118,7 +119,7 @@
                 <span class="badge bg-light text-dark fw-bold">PAGO CON YAPE QR</span>
                 
               </div>
-              <div class="small opacity-75">Monto exacto a yapear:</div>
+              <div class="small">Importe a transferir por Yape</div>
               <div class="fs-3 yape-cyan mb-2">S/ <span id="yape-monto-live">0.00</span></div>
               <div class="small mb-1"><i class="bi bi-person-check me-1"></i><b>Titular:</b> {{ config.yape_titular|default:"-" }}</div>
               <div class="small d-flex align-items-center gap-2 mb-2">
@@ -130,17 +131,19 @@
                 {% endif %}
               </div>
               <div class="small opacity-75" style="font-size:.8rem">
-                Verifique el ingreso en el aplicativo Yape de la empresa e ingrese los 6–12 dígitos del N° de operación.
+                Verifique el abono en la cuenta receptora e ingrese el número de operación.
               </div>
             </div>
           </div>
         </div>
+        </details>
+        {% if yape_demo %}{% include "prestamos/yape_demo.html" %}{% endif %}
       </div>
 
       <div data-medio="TRANSFERENCIA" class="panel-medio">
         <div class="p-3 rounded-3 bg-light border mb-3">
           <div class="small mb-2" style="white-space:pre-line"><b><i class="bi bi-bank me-1"></i>Cuentas bancarias autorizadas:</b>
-{% if demo_academica %}Simulación académica. No envíes dinero a cuentas de prueba.{% else %}{{ config.cuentas_bancarias|default:"(no configuradas)" }}{% endif %}</div>
+{% if demo_academica %}Transferencia de referencia. No envíe dinero a cuentas de prueba.{% else %}{{ config.cuentas_bancarias|default:"(no configuradas)" }}{% endif %}</div>
           <div>
             <label class="form-label fw-semibold">{{ form.banco.label }} <span class="text-danger">*</span></label>
             {{ form.banco }}
@@ -192,6 +195,10 @@
   const inpCaptura = document.getElementById('id_captura');
 
   function mostrar(limpiarOcultos = false) {
+    {% if yape_demo %}
+    document.getElementById('etiqueta-monto').textContent = medio.value === 'YAPE'
+      ? 'Importe a aplicar al préstamo (S/)' : '{{ form.monto.label|escapejs }}';
+    {% endif %}
     document.querySelectorAll('.panel-medio').forEach(p => {
       const visible = p.dataset.medio.split(' ').includes(medio.value);
       p.style.display = visible ? '' : 'none';
@@ -212,8 +219,13 @@
     const m = (parseFloat(monto.value) || 0).toFixed(2);
     const medTxt = medio.options[medio.selectedIndex]?.text || medio.value;
     if (yapeMontoLive) yapeMontoLive.textContent = {% if yape_demo %}'1.00'{% else %}m{% endif %};
-    const real = {% if yape_demo %}medio.value === 'YAPE' ? ' · Yape real S/ 1.00' : ''{% else %}''{% endif %};
-    formPago.dataset.confirm = `¿Registrar ${prepago?.checked ? 'prepago' : 'pago'} de <b>S/ ${m}</b> por ${medTxt}${real} y emitir la constancia?`;
+    {% if yape_demo %}
+    if (medio.value === 'YAPE') {
+      formPago.dataset.confirm = `¿Aplicar <b>S/ ${m}</b> al préstamo y emitir la constancia?<br>Importe recibido por Yape <b>S/ 1.00</b>`;
+      return;
+    }
+    {% endif %}
+    formPago.dataset.confirm = `¿Registrar ${prepago?.checked ? 'prepago' : 'pago'} de <b>S/ ${m}</b> por ${medTxt} y emitir la constancia?`;
   }
 
   function calcularVuelto() {

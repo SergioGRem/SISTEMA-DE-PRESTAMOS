@@ -2,7 +2,7 @@
 <h3>Caja de {{ ag }} · {{ fecha|date:'d/m/Y' }}</h3>
 {% include 'prestamos/_estado_caja.html' %}
 <div class="card p-3 mb-3">
-  <h5>{% if resumen.demo %}Cobranza académica{% else %}Cobranza del día{% endif %} · {{ resumen.total|soles }}</h5>
+  <h5>Cobranza del día · {{ resumen.total|soles }}</h5>
   <div>Efectivo {{ resumen.efectivo|soles }} · Yape {{ resumen.yape|soles }} · Transferencias {{ resumen.transferencia|soles }}</div>
   {% if resumen.demo %}<small class="text-muted">Yape real registrado por separado {{ resumen.yape_real|soles }}.
     {% if resumen.yape_real_anulado %}Incluye {{ resumen.yape_real_anulado|soles }} de aplicaciones anuladas.{% endif %}

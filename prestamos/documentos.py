@@ -68,7 +68,7 @@ def crear(p, tipo):
 
     texto(f'{p.codigo} · {p.agencia} · Emitido al {_fecha(servicios.hoy())}')
     if tipo in ('privacidad', 'origen', 'desembolso'):
-        texto('Documento complementario del ejercicio académico. No modifica las cláusulas del contrato de mutuo.')
+        texto('Este anexo complementa el expediente y no modifica las cláusulas del contrato de mutuo.')
     texto(f'{c.nombre_completo} · {c.tipo_documento} {c.documento}')
     if c.empresa:
         texto(f'Representación · {c.nombres} {c.apellido_paterno} {c.apellido_materno} · DNI {c.dni_representante}')
@@ -79,7 +79,7 @@ def crear(p, tipo):
         texto(f'Capital {_soles(p.monto)} · {p.plazo_meses} cuotas · Fecha base {_fecha(base)}')
         texto(f'TEA fija {p.tea}% · TCEA estimada {tasa}% · Primera cuota {_soles(plan[0]["monto"])}')
         texto(f'Intereses {_soles(total - p.monto)} · Total programado {_soles(total)}')
-        texto('Simulación en soles sin seguros, comisiones ni gastos. TCEA según fechas efectivas y base anual de 360 días.')
+        texto('Proyección en soles sin seguros, comisiones ni gastos. TCEA según fechas efectivas y base anual de 360 días.')
         if tipo == 'evaluacion':
             texto(f'Actividad · {c.actividad or "Por declarar"}')
             texto(f'Origen · {c.origen_ingresos or "Por declarar"}')
@@ -91,7 +91,7 @@ def crear(p, tipo):
             texto(f'Cupo ocupado hoy {_soles(c.cupo_ocupado)} · Disponible {_soles(c.cupo_disponible)}')
             texto('Verificar sustentos, compromisos y representación. La evaluación requiere revisión humana.')
         else:
-            texto(f'Registrada por {p.registrado_por} el {_fecha(p.fecha_registro)}. Estado actual · {p.get_estado_display()}')
+            texto(f'Registrada por {p.registrado_por} el {_fecha(p.fecha_registro)}. Estado actual · {p.estado_visible}')
             texto('Destino solicitado del crédito _________________________________________')
     elif tipo == 'origen':
         texto(f'Declaro como actividad económica {c.actividad or "________________________"}')
@@ -99,18 +99,18 @@ def crear(p, tipo):
         texto('Documentos de sustento ____________________________________________')
         texto('Declaro que los datos proporcionados son veraces y que puedo justificar su procedencia.')
     elif tipo == 'privacidad':
-        texto('Modelo de información para clase. Usar exclusivamente datos ficticios en la cartera.')
+        texto('Aviso preliminar de privacidad. Para las pruebas, utilice únicamente datos ficticios.')
         texto('Finalidades · evaluar la solicitud, documentar el préstamo, cobrar cuotas y atender solicitudes. Solo personal autorizado debe acceder a los datos necesarios para su función.')
-        texto('El ensayo de Yape emplea nombre y hora del movimiento. Coordinar con el participante y evitar mostrar sus datos a terceros.')
+        texto('La conciliación de Yape requiere el nombre del pagador y la hora del movimiento. Mantenga esta información bajo reserva.')
         texto('Antes de uso real, completar identidad y contacto del responsable, base jurídica, destinatarios, transferencias, conservación, consecuencias de no aportar datos y canal de derechos.')
         texto('Puede solicitar acceso, rectificación, cancelación u oposición. La firma acredita entrega informativa y no autoriza publicidad.')
     elif tipo == 'desembolso':
         if not hasattr(p, 'desembolso'):
             raise Http404
         mov = p.desembolso
-        texto(f'Efectivo académico entregado {_soles(-mov.monto)} · Movimiento {mov.pk} · Jornada {mov.jornada_id}')
+        texto(f'Desembolso registrado en caja {_soles(-mov.monto)} · Movimiento {mov.pk} · Jornada {mov.jornada_id}')
         texto(f'Cajero {mov.usuario} · Fecha de caja {_fecha(mov.jornada.fecha)} · Fecha contractual {_fecha(p.fecha_prestamo)}')
-        texto('El titular deja constancia de la recepción simulada del capital.')
+        texto('El registro de caja por sí solo no acredita la recepción del capital por el titular.')
     elif tipo == 'liquidacion':
         if p.estado not in (Prestamo.ACTIVO, Prestamo.JUDICIAL):
             raise Http404
@@ -119,12 +119,12 @@ def crear(p, tipo):
         texto(f'Capital pendiente {_soles(sum(i.capital_pendiente for i in ec.cuotas))} · Mora {_soles(ec.mora_pendiente)}')
         texto(f'Exigible hoy con mora {_soles(ec.a_pagar_hoy)} · Interés del periodo en curso {_soles(finanzas.devengado(ec))}')
         texto(f'Saldo programado {_soles(ec.total_adeudado)} · Interés futuro descontado {_soles(ec.total_adeudado - liquidar)}')
-        el.append(Paragraph(f'Liquidación académica de hoy · {_soles(liquidar)}', SUB))
+        el.append(Paragraph(f'Saldo de liquidación al día · {_soles(liquidar)}', SUB))
         texto('Interés del periodo prorrateado por días transcurridos. Esta cotización no acredita un pago.')
     elif tipo == 'cancelacion':
         if p.estado != Prestamo.PAGADO or servicios.estado_cuenta(p).total_adeudado:
             raise Http404
-        texto('Según la cartera académica, el préstamo identificado en esta constancia tiene saldo cero a la fecha indicada. El documento se refiere únicamente a esta operación.')
+        texto('El préstamo identificado en esta constancia registra un saldo de S/ 0.00 a la fecha indicada. El documento se refiere únicamente a esta operación.')
         texto('Verificar vigencia ante una eventual anulación del último pago.')
     el.append(Spacer(1, 10*mm))
     from .expediente import firmas

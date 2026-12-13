@@ -8,7 +8,7 @@
       <h5 class="mb-0">{{ config.nombre_empresa }}</h5>
       <div class="small text-muted">RUC {{ config.ruc }} · Verificación de la constancia de cobranza</div>
     </div>
-    {% if pago.importe_real_demo %}<p>Demostración · Yape recibido {{ pago.cobrado|soles }} · Aplicado al préstamo académico {{ pago.monto|soles }}</p>{% endif %}
+    {% if pago.importe_real_demo %}<p>Yape recibido {{ pago.cobrado|soles }} · Aplicado al préstamo {{ pago.monto|soles }}</p>{% endif %}
     {% if not valido %}
       <div class="alert alert-danger text-center mb-0">
         <b>CÓDIGO INVÁLIDO O ADULTERADO</b><br>
@@ -31,7 +31,7 @@
         <dt class="col-5">Fecha de pago</dt><dd class="col-7">{{ pago.fecha|date:"d/m/Y" }}</dd>
         <dt class="col-5">Agencia</dt><dd class="col-7">{{ pago.agencia }}</dd>
         <dt class="col-5">Referencia</dt><dd class="col-7">{{ pago.numero_comprobante }}</dd>
-        <dt class="col-5">{% if pago.importe_real_demo %}Aplicación académica{% else %}Monto pagado{% endif %}</dt><dd class="col-7 fw-bold">{{ pago.monto|soles }}</dd>
+        <dt class="col-5">{% if pago.importe_real_demo %}Aplicado al préstamo{% else %}Monto pagado{% endif %}</dt><dd class="col-7 fw-bold">{{ pago.monto|soles }}</dd>
         <dt class="col-5">Medio de pago</dt><dd class="col-7">{{ pago.get_medio_display }}</dd>
       </dl>
     {% endif %}

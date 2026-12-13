@@ -126,7 +126,7 @@ class Expediente:
         self.base, self.plan, self.tcea = condiciones(p)
         self.total = sum(f['monto'] for f in self.plan)
         self.frecuencia = 'Mensual por mes calendario' if p.mes_calendario else f'Cada {p.dias_entre_cuotas} días'
-        self.mora = (f'La mora del ejercicio se calcula al {p.mora_diaria}% diario sobre el saldo vencido de la cuota '
+        self.mora = (f'La mora se calcula al {p.mora_diaria}% diario sobre el saldo vencido de la cuota '
                      'desde el día siguiente al vencimiento. Al amortizar deuda vencida, la mora se suspende desde el día '
                      'siguiente al abono hasta fin de mes y se reanuda el primer día del mes siguiente sobre el saldo pendiente.')
         self.demo = getattr(settings, 'YAPE_DEMO', False)
@@ -159,7 +159,7 @@ class Expediente:
         canvas.setLineWidth(.7)
         canvas.line(0, 51, ANCHO, 51)
         linea(self.titulo, 0, 35, 250, 8.5, 'Helvetica-Bold')
-        linea('Simulación académica  /  Sin valor comercial' if self.demo else self.direccion,
+        linea('Documento informativo  /  Sin valor comercial' if self.demo else self.direccion,
               0, 22, 390, 8, color=GRIS)
         linea(f'Página {doc.page:02}', ANCHO, 30, 95, 9, 'Helvetica-Bold', VERDE, True)
         canvas.restoreState()
@@ -184,7 +184,7 @@ class Expediente:
     def pagos(self):
         texto = 'Se acepta efectivo en las agencias, transferencia bancaria y Yape. Conserve el comprobante de cada pago.'
         if self.demo:
-            texto += ' Por Yape se recibe S/ 1 real por operación de prueba. El importe académico se aplica al préstamo y se informa por separado.'
+            texto += ' Verifique el importe a transferir junto al QR. El comprobante distingue el abono recibido del importe aplicado al préstamo.'
         return texto
 
     def contrato(self):
@@ -234,7 +234,7 @@ class Expediente:
         el += self.cabecera('Condiciones particulares', 'Acuerdos de pago y constancia de conformidad')
         el += [ficha(('Frecuencia', self.frecuencia), ('Primera y última cuota',
                       f'{soles(self.plan[0]["monto"])}   /   {soles(self.plan[-1]["monto"])}'),
-                     ('Mora sobre saldo vencido', f'{p.mora_diaria}% diario · Supuesto académico')),
+                     ('Mora sobre saldo vencido', f'{p.mora_diaria}% diario')),
                seccion('Reglas de pago'), par(self.mora), Spacer(1, 7),
                par('El adelanto cubre cuotas del cronograma. El prepago cubre lo exigible y el interés devengado, reduce el capital desde los últimos vencimientos y descuenta el interés futuro correspondiente sin penalidad.'),
                seccion('Términos presentados al cliente')]

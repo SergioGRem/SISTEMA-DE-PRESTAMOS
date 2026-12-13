@@ -33,7 +33,7 @@
       <tbody>{% for p in prestamos %}
         <tr><td><a href="{% url 'prestamo_detalle' p.pk %}">{{ p.codigo }}</a></td>
             <td>{{ p.fecha_prestamo|date:"d/m/Y"|default:"-" }}</td><td class="text-end">{{ p.monto|soles }}</td>
-            <td>{{ p.plazo_meses }} meses</td><td>{{ p.get_estado_display }}</td></tr>
+            <td>{{ p.plazo_meses }} meses</td><td>{{ p.estado_visible }}</td></tr>
       {% empty %}<tr><td colspan="5" class="text-muted">Sin préstamos.</td></tr>{% endfor %}</tbody>
     </table>
   </div></div>

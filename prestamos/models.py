@@ -19,6 +19,7 @@ class Configuracion(models.Model):
     """Parámetros generales de la empresa. Siempre existe un único registro (pk=1)."""
 
     nombre_empresa = models.CharField(max_length=150, default='Préstamos Castillo')
+    razon_social = models.CharField('Razón social o titular del RUC', max_length=250, blank=True, default='')
     ruc = models.CharField(max_length=11, default='10190981245')
     direccion_empresa = models.CharField(max_length=200, default='Trujillo, La Libertad')
 
@@ -267,11 +268,25 @@ class Prestamo(models.Model):
                                              on_delete=models.PROTECT, related_name='+')
     motivo_rechazo = models.TextField(blank=True, default='')
 
+    @property
+    def estado_visible(self):
+        if self.estado == self.PENDIENTE and self.fecha_firma:
+            return 'Pendiente de desembolso'
+        return self.get_estado_display()
+
     class Meta:
         ordering = ['-fecha_registro']
 
     def __str__(self):
         return f'{self.codigo} - {self.cliente.nombre_completo}'
+
+
+class AdjuntoObservado(models.Model):
+    """Resguardo del archivo anterior al subsanar un expediente."""
+    prestamo = models.ForeignKey(Prestamo, on_delete=models.PROTECT)
+    archivo = models.BinaryField(editable=False)
+    corregido_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT)
+    fecha = models.DateTimeField(auto_now_add=True)
 
 
 class Cuota(models.Model):
@@ -455,6 +470,7 @@ class Remesa(models.Model):
 
 
 class AvisoYape(models.Model):
+    numero_operacion = models.CharField(max_length=12, blank=True, default='')
     evento = models.CharField(max_length=64, unique=True)
     agencia = models.ForeignKey(Agencia, on_delete=models.PROTECT)
     pagador = models.CharField(max_length=80)

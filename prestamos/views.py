@@ -20,6 +20,7 @@ from django.views.decorators.http import require_POST
 
 from . import servicios as sv
 from . import finanzas
+from .mutuo import adjunto_observado
 from .auditoria import obtener_ip, registrar_evento
 from .forms import (BuscarForm, ClienteForm, ConfiguracionEmpresaForm, FirmaForm, ModoPruebasForm,
                     documento_canonico, MotivoForm, PagoForm, PrestamoForm, UsuarioSedeForm)
@@ -117,6 +118,8 @@ def filtrar_prestamos(request):
         ).distinct()
     elif estado == 'MOROSO':
         qs = qs.filter(estado=Prestamo.ACTIVO).filter(vencida).distinct()
+    elif estado in ('PENDIENTE', 'DESEMBOLSO'):
+        qs = qs.filter(estado=Prestamo.PENDIENTE, fecha_firma__isnull=(estado == 'PENDIENTE'))
     elif estado != 'TODOS':
         qs = qs.filter(estado=estado)
 
@@ -334,12 +337,15 @@ def prestamo_detalle(request, pk):
                 else Notificacion.HOY if info.estado == 'HOY' else Notificacion.PREVIO)
         msg = sv.mensaje_cuota(info.cuota, info.total_pendiente, tipo, Configuracion.obtener())
         wa = f'https://wa.me/51{p.cliente.celular}?text={quote(msg)}'
+    observado = local and adjunto_observado(p)
     return render(request, 'prestamos/prestamo_detalle.html', {
+        'observado': observado,
+        'puede_corregir': observado and p.fecha_firma and p.registrado_por_id != u.pk and (es_gerente_agencia or u.es_admin),
         'p': p, 'ec': ec, 'local': local, 'documentos': documentos,
         'revision_empresa': sv.requiere_revision_empresa(p),
         'pagos': p.pagos.select_related('usuario', 'agencia') if local else p.pagos.filter(agencia_id=u.agencia_id),
         'puede_firmar': p.estado == Prestamo.PENDIENTE and not p.fecha_firma and p.registrado_por_id != u.pk and (es_gerente_agencia or u.es_admin),
-        'puede_entregar': p.estado == Prestamo.PENDIENTE and p.fecha_firma and u.rol == Usuario.CAJERO and u.agencia_id == p.agencia_id and getattr(settings, 'YAPE_DEMO', False),
+        'puede_entregar': not observado and p.estado == Prestamo.PENDIENTE and p.fecha_firma and u.rol == Usuario.CAJERO and u.agencia_id == p.agencia_id and getattr(settings, 'YAPE_DEMO', False),
         'puede_rechazar': p.estado == Prestamo.PENDIENTE and (es_gerente_agencia or u.es_admin),
         'puede_judicial': ec is not None and (es_gerente_agencia or u.es_admin)
         and sv.puede_enviar_judicial(ec),
@@ -356,8 +362,15 @@ def prestamo_firmar(request, pk):
         archivo = request.FILES.get('ejemplar')
         if archivo and archivo.size > 8*1024*1024:
             raise ValidationError('El ejemplar firmado supera 8 MB.')
-        sv.firmar_prestamo(p, request.user, archivo.read() if archivo else None)
-        messages.success(request, 'Contrato firmado. Se requiere confirmar la entrega en caja.')
+        if request.POST.get('firmas_revisadas') != 'si':
+            raise ValidationError('Confirme la revisión de las firmas del cliente y del prestamista.')
+        datos = archivo.read() if archivo else None
+        if request.POST.get('corregir') == 'si':
+            sv.corregir_ejemplar(p, request.user, datos)
+            messages.success(request, 'Ejemplar actualizado. Se conservó el adjunto anterior en el expediente.')
+        else:
+            sv.firmar_prestamo(p, request.user, datos)
+            messages.success(request, 'Contrato firmado. Pendiente de desembolso en caja.')
     except ValidationError as e:
         _error(request, e)
     return redirect('prestamo_detalle', pk)
@@ -437,8 +450,9 @@ def contrato_pdf(request, pk):
     p = get_object_or_404(Prestamo.objects.select_related('cliente', 'agencia', 'gerente_firmante'), pk=pk)
     if not request.user.es_admin and p.agencia_id != request.user.agencia_id:
         return error_403(request)
-    if request.GET.get('original') == '1' and p.ejemplar_firmado:
+    if p.ejemplar_firmado and not adjunto_observado(p) and request.GET.get('copia') != '1':
         resp = HttpResponse(bytes(p.ejemplar_firmado), content_type='application/octet-stream')
+        resp['Cache-Control'] = 'private, no-store'
         resp['Content-Disposition'] = f'attachment; filename="ejemplar_suscrito_{p.codigo}.pdf"'
         return resp
     resp = HttpResponse(bytes(p.contrato_archivado) if p.contrato_archivado else pdf_contrato(p), content_type='application/pdf')
@@ -510,8 +524,8 @@ def comprobante(request, pk):
            f'S/ {pago.monto} ({pago.get_medio_display()}) el {pago.fecha:%d/%m/%Y}. '
            f'Saldo pendiente: S/ {pago.saldo_despues}. Verifique: {url_verif}')
     if pago.importe_real_demo:
-        msg = (f'Demostración {pago.numero_comprobante}. Yape recibido S/ {pago.cobrado}. '
-               f'Importe académico S/ {pago.monto}. {url_verif}')
+        msg = (f'Constancia de referencia {pago.numero_comprobante}. Yape recibido S/ {pago.cobrado}. '
+               f'Importe aplicado al préstamo S/ {pago.monto}. {url_verif}')
     return render(request, 'prestamos/comprobante.html', {
         'pago': pago, 'detalles': pago.detalles.select_related('cuota'),
         'whatsapp': f'https://wa.me/51{c.celular}?text={quote(msg)}',

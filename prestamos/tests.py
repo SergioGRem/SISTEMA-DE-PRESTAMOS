@@ -47,7 +47,7 @@ class SistemaPrestamosTests(TestCase):
         with self.settings(YAPE_DEMO=True, YAPE_BRIDGE_TOKEN='credencial-de-prueba', YAPE_AGENCIA='TRU'):
             self.config.yape_qr.save('prueba.png', ContentFile(_png_bytes()))
             p = self._prestamo_activo('81000001', '4000', 4, date(2026, 12, 8))
-            evento = {'evento': 'a'*64, 'centimos': 100, 'pagador': 'Persona de prueba',
+            evento = {'evento': 'a'*64, 'centimos': 100, 'pagador': 'Persona de prueba', 'numero_operacion': '96385274',
                       'instante': int(timezone.now().timestamp()*1000)}
             url = reverse('yape_recibir')
             self.assertEqual(self.client.post(url, evento, content_type='application/json').status_code, 403)
@@ -58,8 +58,20 @@ class SistemaPrestamosTests(TestCase):
                     HTTP_AUTHORIZATION='Bearer credencial-de-prueba').status_code, esperado)
             aviso = AvisoYape.objects.get()
             self.client.force_login(self.cajero_tru)
+            pantalla = self.client.get(reverse('pago_nuevo', args=[p.pk]))
+            self.assertContains(pantalla, 'Ver QR e importe a transferir')
+            self.assertNotContains(pantalla, 'Esperando un pago de S/ 1')
+            self.assertContains(pantalla, 'Importe recibido por Yape')
             self.assertEqual(len(self.client.get(reverse('yape_pendientes')).json()['avisos']), 1)
             datos = {'medio': 'YAPE', 'monto': '350', 'numero_operacion': '96385274', 'aviso_android': aviso.pk}
+            self.assertEqual(self.client.get(reverse('yape_pendientes')).json()['avisos'][0]['numero_operacion'], '96385274')
+            self.assertContains(pantalla, 'Esperando Yape')
+            url_pago = reverse('pago_nuevo', args=[p.pk])
+            self.assertContains(self.client.post(url_pago, datos), 'Debe recibir y verificar')
+            datos['verificado_yape'] = 'si'
+            self.assertContains(self.client.post(url_pago, dict(datos, aviso_android='')), 'Debe recibir y verificar')
+            self.assertContains(self.client.post(url_pago, dict(datos, numero_operacion='7654321')), 'no coincide')
+            self.assertFalse(Pago.objects.exists())
             self.assertEqual(self.client.post(reverse('pago_nuevo', args=[p.pk]), datos).status_code, 302)
             pago = Pago.objects.get()
             self.assertEqual(pago.cobrado, Decimal('1.00'))
@@ -147,7 +159,7 @@ class SistemaPrestamosTests(TestCase):
         self.assertContains(caja, 'S/ 600.00')
         self.assertEqual(caja.context['resumen']['total'], 600)
         self.assertEqual(caja.context['resumen']['yape_real'], 1)
-        self.assertContains(self.client.get(url), 'Cobranza académica · S/ 600.00')
+        self.assertContains(self.client.get(url), 'Cobranza del día · S/ 600.00')
         self.assertEqual(self.client.get(url).context['esperado'], 1500)
         self.assertEqual(self.client.get(reverse('comprobante_pdf', args=[pago.pk])).status_code, 200)
         from .views import token_comprobante
@@ -155,11 +167,11 @@ class SistemaPrestamosTests(TestCase):
         self.client.logout()
         recibo = self.client.get(consulta)
         self.assertContains(recibo, 'Yape recibido S/ 1.00')
-        self.assertContains(recibo, 'préstamo académico S/ 600.00')
+        self.assertContains(recibo, 'préstamo S/ 600.00')
         self.client.force_login(self.cajero_tru)
         aplicar(p, a, '12345679')
         self.assertEqual(self.client.get(reverse('caja_diaria')).context['resumen']['total'], 1200)
-        sv.anular_pago(pago, self.gerente_tru, 'Aplicación académica errónea')
+        sv.anular_pago(pago, self.gerente_tru, 'Aplicado al préstamo errónea')
         self.assertContains(self.client.get(consulta), 'COMPROBANTE ANULADO')
         with self.assertRaises(ValidationError):
             aplicar(p, b, '12345680')
@@ -263,6 +275,10 @@ class SistemaPrestamosTests(TestCase):
         p.refresh_from_db()
         self.assertEqual((p.estado, p.cuotas.count(), efectivo(caja)), (Prestamo.ACTIVO, 2, 500))
         self.assertEqual(p.ejemplar_firmado, pdf)
+        descarga = self.client.get(reverse('contrato_pdf', args=[p.pk]))
+        self.assertEqual(descarga.content, pdf)
+        self.assertIn('ejemplar_suscrito_', descarga['Content-Disposition'])
+        self.assertContains(self.client.get(reverse('prestamo_detalle', args=[p.pk])), 'Descargar contrato firmado')
         self.assertEqual(p.contrato_archivado, firmado.contrato_archivado)
         for tipo in ('solicitud', 'evaluacion', 'desembolso', 'liquidacion', 'origen', 'privacidad', 'resumen'):
             self.assertTrue(self.client.get(reverse('documento', args=[p.pk, tipo])).content.startswith(b'%PDF'))
@@ -379,13 +395,93 @@ class SistemaPrestamosTests(TestCase):
         self.assertIn('mes calendario', cliente.prestamos.get().tyc_texto)
 
     @override_settings(YAPE_DEMO=True)
+    def test_adjunto_ajeno_y_correccion_sin_nuevo_desembolso(self):
+        from .models import AdjuntoObservado
+        from .pdf import pdf_contrato
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from pypdf import PdfWriter
+        cliente = self._cliente('81000042')
+        p = sv.crear_prestamo(cliente, Decimal('1500'), 2, self.cajero_tru, True)
+        otro = sv.crear_prestamo(cliente, Decimal('1200'), 3, self.cajero_tru, True)
+        with self.assertRaises(ValidationError):
+            sv.firmar_prestamo(p, self.gerente_tru, pdf_contrato(otro))
+        doc = PdfWriter()
+        for _ in range(8):
+            doc.add_blank_page(width=595, height=842)
+        buf = io.BytesIO()
+        doc.write(buf)
+        ajeno = buf.getvalue()
+        with self.assertRaises(ValidationError):
+            sv.firmar_prestamo(p, self.gerente_tru, ajeno)
+        p = sv.firmar_prestamo(p, self.gerente_tru, pdf_contrato(p))
+        Prestamo.objects.filter(pk=p.pk).update(ejemplar_firmado=ajeno)
+        with self.assertRaises(ValidationError):
+            sv.desembolsar(p, self.cajero_tru)
+        self.client.force_login(self.cajero_tru)
+        url = reverse('contrato_pdf', args=[p.pk])
+        self.assertEqual(self.client.get(url).content, p.contrato_archivado)
+        ficha = self.client.get(reverse('prestamo_detalle', args=[p.pk]))
+        self.assertContains(ficha, 'Adjunto observado')
+        self.assertNotContains(ficha, 'Descargar contrato firmado')
+        self.assertNotContains(ficha, 'Confirmar desembolso')
+        with self.assertRaises(ValidationError):
+            sv.corregir_ejemplar(p, self.gerente_piu, p.ejemplar_firmado)
+        self.client.force_login(self.gerente_tru)
+        from pypdf import PdfReader
+        doc = PdfWriter(clone_from=PdfReader(io.BytesIO(p.contrato_archivado)))
+        buf = io.BytesIO()
+        doc.write(buf)
+        self.client.post(reverse('prestamo_firmar', args=[p.pk]), {
+            'corregir': 'si', 'firmas_revisadas': 'si',
+            'ejemplar': SimpleUploadedFile('contrato.pdf', buf.getvalue())})
+        self.assertEqual(AdjuntoObservado.objects.get(prestamo=p).archivo, ajeno)
+        self.assertEqual(self.client.get(url).content, buf.getvalue())
+        self.assertEqual(self.client.get(url + '?copia=1').content, p.contrato_archivado)
+        p.refresh_from_db()
+        self.assertEqual(p.estado, Prestamo.PENDIENTE)
+        self.assertFalse(p.cuotas.exists())
+
+    @override_settings(YAPE_DEMO=True)
+    def test_pendientes_separados_por_firma_y_sede(self):
+        from .pdf import pdf_contrato
+        p = sv.crear_prestamo(self._cliente('81000041'), Decimal('1500'), 2, self.cajero_tru, True)
+        inicio = reverse('inicio')
+        detalle = reverse('prestamo_detalle', args=[p.pk])
+        self.client.force_login(self.gerente_tru)
+        firmas = self.client.get(inicio, {'estado': 'PENDIENTE'})
+        self.assertContains(firmas, p.codigo)
+        self.assertEqual(firmas.context['pendientes_firma'], 1)
+        self.assertContains(self.client.get(detalle), 'Pendiente de firma')
+        sv.firmar_prestamo(p, self.gerente_tru, pdf_contrato(p))
+        firmas = self.client.get(inicio, {'estado': 'PENDIENTE'})
+        self.assertNotContains(firmas, p.codigo)
+        self.assertEqual(firmas.context['pendientes_firma'], 0)
+        self.assertEqual(firmas.context['pendientes_desembolso'], 1)
+        self.client.force_login(self.cajero_tru)
+        portada = self.client.get(inicio)
+        self.assertNotContains(portada, p.codigo)
+        self.assertContains(portada, 'Por desembolsar')
+        lista = self.client.get(inicio, {'estado': 'DESEMBOLSO'})
+        self.assertContains(lista, p.codigo)
+        self.assertContains(lista, 'Pendiente de desembolso')
+        ficha = self.client.get(detalle)
+        self.assertContains(ficha, 'Pendiente de desembolso')
+        self.assertNotContains(ficha, 'Pendiente de firma')
+        self.client.force_login(self.cajero_piu)
+        otra = self.client.get(inicio, {'estado': 'DESEMBOLSO'})
+        self.assertNotContains(otra, p.codigo)
+        self.assertEqual(otra.context['pendientes_desembolso'], 0)
+
+    @override_settings(YAPE_DEMO=True)
     def test_mutuo_castillo_respeta_modelo_y_separa_anexos(self):
         from pypdf import PdfReader
-        from .mutuo import PLANTILLA
+        from .mutuo import PLANTILLA, MODELO_PRIVADO
+        from unittest.mock import patch
         from .pdf import pdf_contrato
         cliente = self._cliente('81000030')
         p = sv.crear_prestamo(cliente, Decimal('5000'), 5, self.cajero_tru, True, sv.hoy())
-        copia = PdfReader(io.BytesIO(pdf_contrato(p)))
+        with patch('prestamos.mutuo.MODELO_PRIVADO', PLANTILLA):
+            copia = PdfReader(io.BytesIO(pdf_contrato(p)))
         base = PdfReader(PLANTILLA)
         self.assertEqual(len(copia.pages), 3)
         for i, pg in enumerate(copia.pages):
@@ -397,6 +493,15 @@ class SistemaPrestamosTests(TestCase):
         self.assertIn(cliente.nombre_completo, uno)
         self.assertIn(p.codigo, uno)
         self.assertIn(cliente.dni, copia.pages[2].extract_text())
+        if MODELO_PRIVADO.is_file():
+            con_firma = PdfReader(io.BytesIO(pdf_contrato(p)))
+            pagina = con_firma.pages[2]
+            self.assertEqual(len(pagina.images), 1)
+            self.assertEqual(pagina.images[0].data, PdfReader(MODELO_PRIVADO).pages[2].images[0].data)
+            self.assertIn('FIRMA PREIMPRESA DEL PRESTAMISTA', pagina.extract_text())
+            self.assertIn(cliente.dni, pagina.extract_text())
+            p.refresh_from_db()
+            self.assertFalse(p.fecha_firma or p.ejemplar_firmado)
         self.client.force_login(self.cajero_tru)
         detalle = self.client.get(reverse('prestamo_detalle', args=[p.pk]))
         for n in (1, 2, 4, 5):
@@ -514,7 +619,10 @@ class SistemaPrestamosTests(TestCase):
         p = self._prestamo_activo('81000011', '2000', 4, sv.hoy())
         pago = sv.registrar_pago(p, 100, Pago.EFECTIVO, self.cajero_tru)
         self.client.force_login(self.cajero_tru)
-        self.assertContains(self.client.get(reverse('comprobante', args=[pago.pk])), 'Probar correo')
+        recibo = self.client.get(reverse('comprobante', args=[pago.pk]))
+        self.assertNotContains(recibo, 'Verificar correo y adjuntos')
+        self.assertNotContains(recibo, 'Sin envío externo')
+        self.assertNotContains(recibo, reverse('correo_demo', args=[pago.pk]))
         self.client.post(reverse('correo_demo', args=[pago.pk]))
         self.assertEqual(len(mail.outbox), 1)
         self.assertEqual(len(mail.outbox[0].attachments), 2)
@@ -535,7 +643,7 @@ class SistemaPrestamosTests(TestCase):
         g.refresh_from_db()
         self.assertEqual(g.respuesta, 'Verificación realizada en ventanilla')
         fiscal = reverse('documento_fiscal', args=[pago.pk])
-        self.assertContains(self.client.get(fiscal), 'Descargar simulación XML')
+        self.assertContains(self.client.get(fiscal), 'Descargar borrador XML')
         archivo = self.client.get(fiscal, {'borrador': '1'})
         self.assertContains(archivo, 'validezFiscal="NINGUNA"')
         self.assertNotContains(archivo, p.cliente.dni)
@@ -1012,6 +1120,19 @@ class SistemaPrestamosTests(TestCase):
         self.assertFalse(f_auto_baja.is_valid())
         self.assertIn('is_active', f_auto_baja.errors)
         self.assertIn('rol', f_auto_baja.errors)
+
+    def test_nombre_comercial_independiente_del_titular(self):
+        from django.forms.models import model_to_dict
+        from .forms import ConfiguracionEmpresaForm
+        self.client.force_login(self.admin)
+        url = reverse('configuracion_empresa')
+        datos = model_to_dict(self.config, fields=ConfiguracionEmpresaForm.Meta.fields, exclude=['yape_qr'])
+        datos.update(nombre_empresa='Préstamos Castillo', razon_social='Titular de prueba')
+        self.assertEqual(self.client.post(url, datos).status_code, 302)
+        self.config.refresh_from_db()
+        self.assertEqual(self.config.nombre_empresa, 'Préstamos Castillo')
+        self.assertEqual(self.config.razon_social, 'Titular de prueba')
+        self.assertNotContains(self.client.get(url), "getElementById('id_nombre_empresa').value")
 
     def test_validaciones_a_full_riesgo_prestamo_y_caja(self):
         self._caja_de_prueba()

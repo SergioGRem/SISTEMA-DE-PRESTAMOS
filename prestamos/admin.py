@@ -23,7 +23,7 @@ class UsuarioAdmin(UserAdmin):
 @admin.register(Configuracion)
 class ConfiguracionAdmin(admin.ModelAdmin):
     fieldsets = (
-        ('Empresa', {'fields': ('nombre_empresa', 'ruc', 'direccion_empresa')}),
+        ('Empresa', {'fields': ('nombre_empresa', 'razon_social', 'ruc', 'direccion_empresa')}),
         ('Condiciones del préstamo', {'fields': (
             'tea', 'mora_diaria', 'monto_minimo', 'monto_maximo', 'plazo_minimo', 'plazo_maximo',
             'dias_entre_cuotas', 'edad_minima', 'edad_maxima', 'dias_para_judicial', 'dias_aviso_previo')}),

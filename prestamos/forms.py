@@ -4,6 +4,7 @@ from decimal import Decimal
 import io
 
 from django import forms
+from django.conf import settings
 from django.core.files.uploadedfile import InMemoryUploadedFile
 from PIL import Image as PilImage
 
@@ -343,6 +344,9 @@ class PagoForm(BootstrapMixin, forms.Form):
                         f'El vuelto (S/ {rec - monto:,.2f}) supera la mayor denominación en efectivo (S/ {MAX_VUELTO_EFECTIVO}). Verifique el monto digitado.',
                     )
         elif medio == Pago.YAPE:
+            if getattr(settings, 'YAPE_DEMO', False) and (
+                    not data.get('aviso_android') or self.data.get('verificado_yape') != 'si'):
+                self.add_error('aviso_android', 'Debe recibir y verificar el aviso de Yape antes de confirmar.')
             if not (self.config.yape_numero and self.config.yape_titular):
                 self.add_error('medio', 'La empresa aún no ha configurado su número y titular de Yape.')
             op = data.get('numero_operacion') or ''
@@ -427,6 +431,7 @@ class BuscarForm(BootstrapMixin, forms.Form):
         ('MOROSO', 'Solo morosos'),
         ('ACTIVO', 'Todos los vigentes'),
         ('PENDIENTE', 'Pendientes de firma'),
+        ('DESEMBOLSO', 'Pendientes de desembolso'),
         ('PAGADO', 'Pagados'),
         ('JUDICIAL', 'Judiciales'),
         ('RECHAZADO', 'Rechazados'),
@@ -505,13 +510,14 @@ class ConfiguracionEmpresaForm(BootstrapMixin, forms.ModelForm):
     class Meta:
         model = Configuracion
         fields = [
-            'nombre_empresa', 'ruc', 'direccion_empresa',
+            'nombre_empresa', 'razon_social', 'ruc', 'direccion_empresa',
             'tea', 'mora_diaria', 'monto_minimo', 'monto_maximo',
             'plazo_minimo', 'plazo_maximo', 'dias_entre_cuotas',
             'edad_minima', 'edad_maxima', 'dias_para_judicial', 'dias_aviso_previo',
             'yape_numero', 'yape_titular', 'yape_qr', 'cuentas_bancarias',
             'terminos_condiciones',
         ]
+        labels = {'nombre_empresa': 'Nombre comercial'}
         widgets = {
             'cuentas_bancarias': forms.Textarea(attrs={'rows': 3}),
             'terminos_condiciones': forms.Textarea(attrs={'rows': 6}),

@@ -18,7 +18,7 @@ public class Inicio extends Activity {
         panel.setPadding(36, 48, 36, 24);
         setContentView(panel);
         TextView ayuda = new TextView(this);
-        ayuda.setText("Con tu permiso, esta app detecta avisos de ingresos de S/ 1 de Yape. Envía el nombre mostrado y la hora a tu computadora vinculada. El cajero revisa y confirma el movimiento.");
+        ayuda.setText("Con tu permiso, esta app detecta avisos de ingresos de S/ 1 de Yape. Envía a tu computadora vinculada el nombre, la hora y el número de operación si aparece en el aviso. El cajero revisa y confirma el movimiento.");
         panel.addView(ayuda);
         Button importar = new Button(this);
         importar.setText("1. Importar vinculación de la PC");
