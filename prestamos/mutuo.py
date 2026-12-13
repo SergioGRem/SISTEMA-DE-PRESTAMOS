@@ -59,6 +59,32 @@ def adjunto_observado(p):
     return False
 
 
+def incorporar_firma_cliente(contrato, firma_png):
+    """Inserta el trazo del cliente en el espacio de firma del ejemplar, sin tocar el contrato archivado."""
+    try:
+        lector = PdfReader(io.BytesIO(contrato))
+        if lector.is_encrypted or len(lector.pages) != 3:
+            raise ValidationError('El contrato archivado no tiene el formato esperado.')
+        pagina = lector.pages[2]
+        ancho = float(pagina.mediabox.width)
+        alto = float(pagina.mediabox.height)
+        sello = io.BytesIO()
+        canvas = Canvas(sello, pagesize=(ancho, alto))
+        imagen = ImageReader(io.BytesIO(firma_png))
+        canvas.drawImage(imagen, ancho * .143, alto * .19, width=ancho * .245, height=alto * .057,
+                         preserveAspectRatio=True, anchor='c', mask='auto')
+        canvas.save()
+        salida = PdfWriter(clone_from=lector)
+        salida.pages[2].merge_page(PdfReader(sello).pages[0])
+        resultado = io.BytesIO()
+        salida.write(resultado)
+        return resultado.getvalue()
+    except ValidationError:
+        raise
+    except Exception as exc:
+        raise ValidationError('No se pudo incorporar la firma capturada al contrato.') from exc
+
+
 def contrato_castillo(p):
     base = PLANTILLA.read_bytes()
     if hashlib.sha256(base).hexdigest() != HUELLA:

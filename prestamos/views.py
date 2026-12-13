@@ -405,6 +405,25 @@ def prestamo_subir_ejemplar(request, pk):
 
 @require_POST
 @rol_requerido(Usuario.CAJERO)
+def prestamo_firma_cliente_pantalla(request, pk):
+    p = get_object_or_404(Prestamo, pk=pk, agencia_id=request.user.agencia_id)
+    try:
+        if request.POST.get('consentimiento_firma') != 'si':
+            raise ValidationError('Confirme que el cliente revisó el contrato y realizó su firma en pantalla.')
+        form = FirmaForm(request.POST)
+        if not form.is_valid():
+            raise ValidationError('Dibuje la firma del cliente antes de continuar.')
+        archivo = form.cleaned_data['archivo_final']
+        archivo.seek(0)
+        sv.registrar_firma_cliente_en_pantalla(p, request.user, archivo.read(), request=request)
+        messages.success(request, 'Firma del cliente registrada en el ejemplar. Ya puede continuar con el desembolso.')
+    except ValidationError as e:
+        _error(request, e)
+    return redirect('prestamo_detalle', pk)
+
+
+@require_POST
+@rol_requerido(Usuario.CAJERO)
 def prestamo_entregar(request, pk):
     p = get_object_or_404(Prestamo, pk=pk, agencia_id=request.user.agencia_id)
     try:

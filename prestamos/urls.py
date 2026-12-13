@@ -28,6 +28,7 @@ urlpatterns = [
     path('prestamos/<int:pk>/', views.prestamo_detalle, name='prestamo_detalle'),
     path('prestamos/<int:pk>/firmar/', views.prestamo_firmar, name='prestamo_firmar'),
     path('prestamos/<int:pk>/ejemplar-firmado/', views.prestamo_subir_ejemplar, name='prestamo_subir_ejemplar'),
+    path('prestamos/<int:pk>/firma-cliente/', views.prestamo_firma_cliente_pantalla, name='prestamo_firma_cliente_pantalla'),
     path('prestamos/<int:pk>/rechazar/', views.prestamo_rechazar, name='prestamo_rechazar'),
     path('prestamos/<int:pk>/judicial/', views.prestamo_judicial, name='prestamo_judicial'),
     path('prestamos/<int:pk>/revisar-empresa/', views.revisar_empresa, name='revisar_empresa'),

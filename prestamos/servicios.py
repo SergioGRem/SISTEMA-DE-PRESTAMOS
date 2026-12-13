@@ -404,6 +404,33 @@ def registrar_ejemplar_cliente(prestamo, cajero, archivo):
     return p
 
 
+@transaction.atomic
+def registrar_firma_cliente_en_pantalla(prestamo, cajero, firma_png, request=None):
+    """Captura la firma manuscrita del cliente en pantalla y la añade al ejemplar archivado."""
+    p = Prestamo.objects.select_for_update().select_related('agencia').get(pk=prestamo.pk)
+    if p.estado != Prestamo.PENDIENTE:
+        raise ValidationError('Solo se reciben firmas de solicitudes pendientes.')
+    if cajero.rol != Usuario.CAJERO or cajero.agencia_id != p.agencia_id:
+        raise ValidationError('El cajero debe pertenecer a la agencia del préstamo.')
+    if not p.firma_snapshot or not p.contrato_archivado:
+        raise ValidationError('Primero prepare el contrato con la firma de la empresa.')
+    if p.ejemplar_firmado:
+        raise ValidationError('Ya existe un ejemplar firmado para esta solicitud.')
+    if not firma_png or len(firma_png) > 3 * 1024 * 1024:
+        raise ValidationError('Dibuje la firma del cliente en el recuadro.')
+    from .mutuo import incorporar_firma_cliente, validar_ejemplar
+    ejemplar = incorporar_firma_cliente(bytes(p.contrato_archivado), firma_png)
+    validar_ejemplar(p, ejemplar)
+    p.ejemplar_firmado = ejemplar
+    p.fecha_firma = timezone.now()
+    p.save(update_fields=['ejemplar_firmado', 'fecha_firma'])
+    registrar_evento('CONTRATO_FIRMA_PANTALLA', usuario=cajero, agencia=p.agencia,
+                     entidad='Prestamo', referencia=p.codigo,
+                     detalle='Firma manuscrita del cliente capturada en pantalla; ejemplar guardado para desembolso.',
+                     request=request)
+    return p
+
+
 def requiere_revision_empresa(p):
     return (p.estado == Prestamo.PENDIENTE and not p.fecha_firma and not p.contrato_archivado
             and not p.ejemplar_firmado and p.empresa_snapshot.startswith('Préstamos Costa Norte S.A.C. | RUC 20601234568 | ')

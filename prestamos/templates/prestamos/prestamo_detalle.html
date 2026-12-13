@@ -39,6 +39,80 @@
         <label class="small my-2"><input type="checkbox" name="firmas_revisadas" value="si" required> Confirmo que el PDF corresponde a este préstamo y que la firma del cliente está visible.</label>
         <button class="btn btn-primary fw-semibold"><i class="bi bi-upload me-1"></i>Guardar contrato y habilitar desembolso</button>
       </form>
+      <form method="post" action="{% url 'prestamo_firma_cliente_pantalla' p.pk %}" class="card border-primary p-3 w-100" id="form-firma-cliente" data-confirm-title="Registrar firma del cliente" data-confirm="Confirma con el cliente que revisó las condiciones y acaba de firmar en este dispositivo.">{% csrf_token %}
+        <h6 class="fw-bold mb-1"><i class="bi bi-pen me-1"></i>Firmar aquí con el cliente</h6>
+        <p class="small text-muted mb-2">El cliente puede firmar con el dedo, un lápiz táctil o el mouse. La firma se incorpora al contrato y queda registrada en el expediente.</p>
+        <input type="hidden" name="firma_base64" id="firma-cliente-base64">
+        <div class="border rounded-3 bg-white overflow-hidden">
+          <canvas id="canvas-firma-cliente" width="900" height="240" aria-label="Recuadro para capturar la firma del cliente"
+                  class="w-100 d-block" style="cursor:crosshair;touch-action:none;user-select:none"></canvas>
+        </div>
+        <div class="d-flex justify-content-between align-items-center gap-2 my-2">
+          <small class="text-muted">Pida al cliente que dibuje su firma dentro del recuadro.</small>
+          <button class="btn btn-sm btn-outline-secondary" type="button" id="limpiar-firma-cliente">Limpiar</button>
+        </div>
+        <label class="small my-1"><input type="checkbox" name="consentimiento_firma" value="si" required> Confirmo que el cliente revisó el contrato, está presente y realizó esta firma.</label>
+        <button class="btn btn-primary fw-semibold mt-2" id="guardar-firma-cliente" disabled><i class="bi bi-check2-circle me-1"></i>Guardar firma y habilitar desembolso</button>
+      </form>
+      <script>
+        (() => {
+          const form = document.getElementById('form-firma-cliente');
+          const canvas = document.getElementById('canvas-firma-cliente');
+          const ctx = canvas.getContext('2d');
+          const campo = document.getElementById('firma-cliente-base64');
+          const boton = document.getElementById('guardar-firma-cliente');
+          const trazos = [];
+          let puntero = null;
+          ctx.lineWidth = 3;
+          ctx.strokeStyle = '#17365d';
+          ctx.lineCap = ctx.lineJoin = 'round';
+          function repintar() {
+            ctx.fillStyle = '#fff';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            for (const trazo of trazos) {
+              if (!trazo.length) continue;
+              ctx.beginPath();
+              ctx.moveTo(...trazo[0]);
+              for (let i = 1; i < trazo.length; i++) ctx.lineTo(...trazo[i]);
+              if (trazo.length === 1) ctx.lineTo(trazo[0][0] + 0.1, trazo[0][1] + 0.1);
+              ctx.stroke();
+            }
+            boton.disabled = !trazos.some(t => t.length > 1);
+          }
+          function punto(e) {
+            const r = canvas.getBoundingClientRect();
+            return [(e.clientX - r.left) * canvas.width / r.width,
+                    (e.clientY - r.top) * canvas.height / r.height];
+          }
+          canvas.addEventListener('pointerdown', e => {
+            if (puntero !== null) return;
+            e.preventDefault();
+            puntero = e.pointerId;
+            canvas.setPointerCapture(e.pointerId);
+            trazos.push([punto(e)]);
+          });
+          canvas.addEventListener('pointermove', e => {
+            if (e.pointerId !== puntero) return;
+            trazos[trazos.length - 1].push(punto(e));
+            repintar();
+          });
+          function terminar(e) { if (e.pointerId === puntero) puntero = null; }
+          for (const evento of ['pointerup', 'pointercancel', 'lostpointercapture']) canvas.addEventListener(evento, terminar);
+          document.getElementById('limpiar-firma-cliente').addEventListener('click', () => {
+            trazos.length = 0;
+            campo.value = '';
+            repintar();
+          });
+          form.addEventListener('submit', e => {
+            if (!trazos.some(t => t.length > 1)) {
+              e.preventDefault();
+              return;
+            }
+            campo.value = canvas.toDataURL('image/png');
+          });
+          repintar();
+        })();
+      </script>
     {% endif %}
     {% if puede_entregar and not caja_propia or puede_pagar and not caja_propia and user.rol == 'CAJERO' %}
       <a class="btn btn-outline-secondary" href="{% url 'fondos' %}">Revisar apertura de caja</a>
