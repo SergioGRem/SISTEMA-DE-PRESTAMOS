@@ -70,15 +70,15 @@ def contrato_castillo(p):
     identidad = f'{cliente.nombre_completo}, con {cliente.tipo_documento} {cliente.documento}.'
     if cliente.empresa:
         identidad += f' Representante {cliente.nombres} {cliente.apellido_paterno} {cliente.apellido_materno}, DNI {dni}.'
-    paginas = list(doc.pages)
     etiqueta = 'BORRADOR' if not p.pk else 'COPIA SIN FIRMAS'
     if p.pk and p.firma_snapshot:
         etiqueta = 'FIRMA DE LA EMPRESA'
     elif p.pk and p.estado == p.PENDIENTE and MODELO_PRIVADO.is_file():
         original = MODELO_PRIVADO.read_bytes()
         if hashlib.sha256(original).hexdigest() == HUELLA_PRIVADA:
-            paginas[2] = PdfReader(io.BytesIO(original)).pages[2]
+            doc = PdfReader(io.BytesIO(original))
             etiqueta = 'FIRMA DE LA EMPRESA'
+    salida = PdfWriter(clone_from=doc)
     if p.pk and p.firma_snapshot:
         try:
             with p.firma_snapshot.open('rb') as archivo_firma:
@@ -88,7 +88,7 @@ def contrato_castillo(p):
             firma_canvas.drawImage(imagen_firma, 345, 161, width=150, height=48,
                                   preserveAspectRatio=True, anchor='c', mask='auto')
             firma_canvas.save()
-            paginas[2].merge_page(PdfReader(firma_pdf).pages[0])
+            salida.pages[2].merge_page(PdfReader(firma_pdf).pages[0])
         except Exception as exc:
             raise ValidationError('No se pudo incorporar la firma autorizada de la empresa al contrato.') from exc
     datos = io.BytesIO()
@@ -130,9 +130,8 @@ def contrato_castillo(p):
         hoja.showPage()
     hoja.save()
     campos = PdfReader(datos)
-    salida = PdfWriter()
-    for pg, capa in zip(paginas, campos.pages, strict=True):
-        salida.add_page(pg).merge_page(capa)
+    for pg, capa in zip(salida.pages, campos.pages, strict=True):
+        pg.merge_page(capa)
     salida.add_metadata({'/Title': f'Contrato de mutuo dinerario · {p.codigo}', '/Author': 'Préstamos Castillo'})
     archivo = io.BytesIO()
     salida.write(archivo)
