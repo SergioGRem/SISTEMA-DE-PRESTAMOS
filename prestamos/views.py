@@ -16,6 +16,7 @@ from django.db.models import Count, Q, Sum
 from django.http import Http404, HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from . import servicios as sv
@@ -654,9 +655,9 @@ def _datos_caja(request):
     u = request.user
     fecha_str = request.GET.get('fecha', '')
     try:
-        fecha = date.fromisoformat(fecha_str) if fecha_str else sv.hoy()
+        fecha = date.fromisoformat(fecha_str) if fecha_str else timezone.localdate()
     except ValueError:
-        fecha = sv.hoy()
+        fecha = timezone.localdate()
 
     agencia = None
     if u.es_admin:
@@ -668,7 +669,9 @@ def _datos_caja(request):
         if not agencia:
             raise Http404
 
-    qs = Pago.objects.filter(fecha=fecha).select_related('prestamo__cliente', 'prestamo__agencia', 'usuario', 'agencia').order_by('fecha_hora_registro')
+    qs = Pago.objects.filter(fecha=fecha, modo_pruebas=False).select_related(
+        'prestamo__cliente', 'prestamo__agencia', 'usuario', 'agencia'
+    ).order_by('fecha_hora_registro')
     if agencia:
         qs = qs.filter(agencia=agencia)
     from .models import Remesa

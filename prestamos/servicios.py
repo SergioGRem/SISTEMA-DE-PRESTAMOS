@@ -501,11 +501,10 @@ def _activar(prestamo, fecha):
 
 
 def caja_abierta(agencia, fecha, usuario):
-    j = JornadaCaja.objects.select_for_update().filter(agencia=agencia, fecha=fecha, rendido__isnull=True).first()
-    # En modo pruebas la caja es opcional: si hay una jornada abierta se registra
-    # el movimiento, pero ninguna operación depende de ella.
     if Configuracion.obtener().modo_pruebas:
-        return j if j and j.responsable_id == usuario.pk and usuario.agencia_id == agencia.pk else None
+        # Las operaciones de prueba no se vinculan a ninguna caja física abierta.
+        return None
+    j = JornadaCaja.objects.select_for_update().filter(agencia=agencia, fecha=fecha, rendido__isnull=True).first()
     if not j or j.responsable_id != usuario.pk or usuario.agencia_id != agencia.pk:
         raise ValidationError('El cajero responsable debe abrir la caja de hoy desde Tesorería.')
     return j
@@ -684,7 +683,8 @@ def registrar_pago(prestamo, monto, medio, usuario, monto_recibido=None,
 
     pago = Pago.objects.create(
         numero_comprobante=f'{agencia.codigo}-{agencia.ultimo_comprobante:08d}',
-        prestamo=prestamo, agencia=agencia, usuario=usuario, fecha=fecha, monto=monto, jornada=jornada,
+        prestamo=prestamo, agencia=agencia, usuario=usuario, fecha=fecha, monto=monto,
+        jornada=jornada, modo_pruebas=config.modo_pruebas,
         medio=medio, importe_real_demo=Decimal("1.00") if yape_un_sol else None,
         prepago=prepago, ahorro_interes=ahorro,
         monto_recibido=monto_recibido, vuelto=vuelto,
@@ -739,6 +739,10 @@ def anular_pago(pago, usuario, motivo):
     pago = Pago.objects.select_for_update().select_related('prestamo').get(pk=pago.pk)
     Agencia.objects.select_for_update().get(pk=pago.agencia_id)
     modo_pruebas = Configuracion.obtener().modo_pruebas
+    if pago.modo_pruebas != modo_pruebas:
+        raise ValidationError(
+            'Este pago pertenece a otro modo de operación. Active el mismo modo en que se registró para anularlo.'
+        )
     if not modo_pruebas and JornadaCaja.objects.filter(agencia_id=pago.agencia_id,fecha=pago.fecha,rendido__isnull=False).exists():
         raise ValidationError('El pago pertenece a una caja rendida.')
     if pago.anulado:

@@ -15,8 +15,9 @@
   </a>
 </div>
 
+{% if config.modo_pruebas %}<div class="alert alert-warning">Modo pruebas activo: aquí solo se consulta la caja física real de hoy. Los desembolsos y pagos de prueba no se agregan a sus movimientos ni alteran sus fondos.</div>{% endif %}
 {% if agencia_sel %}{% include 'prestamos/_estado_caja.html' %}{% endif %}
-<div class="mb-3">{% if agencia_sel %}<a class="btn btn-primary" href="{% url 'jornada' agencia_sel.pk %}">Apertura y cierre de hoy · {{ agencia_sel }}</a>{% elif user.es_admin %}{% for ag in agencias %}<a class="btn btn-outline-primary btn-sm" href="{% url 'jornada' ag.pk %}">Caja {{ ag }}</a> {% endfor %}{% endif %}</div>
+{% if not config.modo_pruebas %}<div class="mb-3">{% if agencia_sel %}<a class="btn btn-primary" href="{% url 'jornada' agencia_sel.pk %}">Apertura y cierre de hoy · {{ agencia_sel }}</a>{% elif user.es_admin %}{% for ag in agencias %}<a class="btn btn-outline-primary btn-sm" href="{% url 'jornada' ag.pk %}">Caja {{ ag }}</a> {% endfor %}{% endif %}</div>{% endif %}
 <form class="card card-body mb-3 no-print py-3" method="get">
   <div class="row g-2 align-items-end">
     <div class="col-md-3">

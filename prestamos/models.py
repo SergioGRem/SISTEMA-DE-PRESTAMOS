@@ -350,6 +350,10 @@ class Pago(models.Model):
     ]
 
     numero_comprobante = models.CharField(max_length=20, unique=True)
+    modo_pruebas = models.BooleanField(
+        default=False,
+        help_text='El cobro pertenece al flujo de pruebas y no forma parte del arqueo de efectivo real.',
+    )
     prestamo = models.ForeignKey(Prestamo, on_delete=models.PROTECT, related_name='pagos')
     agencia = models.ForeignKey(Agencia, on_delete=models.PROTECT, related_name='pagos')
     usuario = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='pagos')

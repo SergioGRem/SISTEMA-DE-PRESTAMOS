@@ -12,7 +12,6 @@ from django.utils import timezone
 from .auditoria import registrar_evento
 from .models import Agencia, Configuracion, JornadaCaja, MovimientoCaja, Remesa, Usuario
 from .permisos import rol_requerido
-from .servicios import hoy
 
 
 def total(qs, campo='monto'):
@@ -71,7 +70,7 @@ def emitir(u, datos):
     tipo, destino, cajero = d['tipo'], d['destino'], d['cajero']
     origen = None if u.es_admin else u.agencia
     bloquear(origen)
-    fecha = hoy()
+    fecha = timezone.localdate()
     if tipo == 'CAPITAL':
         if not u.es_admin or destino or cajero:
             raise ValidationError('Solo la central registra capital externo.')
@@ -124,7 +123,7 @@ def confirmar(pk, u, devolver=False):
         raise ValidationError('La orden no está pendiente de su recepción.')
     bloquear(r.origen if devolver or r.tipo == 'CAJA' else r.destino)
     if r.tipo == 'CAJA' and not devolver:
-        fecha = hoy()
+        fecha = timezone.localdate()
         if r.fecha != fecha:
             raise ValidationError('La entrega es de otra fecha. Devuélvala y solicite una nueva.')
         if JornadaCaja.objects.filter(agencia=r.origen).filter(Q(fecha=fecha) | Q(aprobado__isnull=True)).exists():
@@ -147,6 +146,9 @@ def fondos(request):
     if not u.es_admin and not u.agencia_id:
         raise Http404
     if request.method == 'POST':
+        if Configuracion.obtener().modo_pruebas:
+            messages.error(request, 'Tesorería y fondos reales están en solo lectura durante las pruebas.')
+            return redirect('fondos')
         accion = request.POST.get('accion')
         try:
             if accion == 'emitir':

@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.utils import timezone
 
 from django.db.models import Count, Q
 
@@ -22,8 +23,12 @@ def sistema(request):
         'config': config,
         'demo_academica': getattr(settings, 'YAPE_DEMO', False),
         'fecha_sistema': hoy(config),
-        'caja_propia': u.rol == Usuario.CAJERO and JornadaCaja.objects.filter(
-            responsable=u, agencia_id=u.agencia_id, fecha=hoy(config), rendido__isnull=True).exists(),
+        'fecha_caja_real': timezone.localdate(),
+        'caja_propia': u.rol == Usuario.CAJERO and (
+            config.modo_pruebas or JornadaCaja.objects.filter(
+                responsable=u, agencia_id=u.agencia_id, fecha=timezone.localdate(), rendido__isnull=True
+            ).exists()
+        ),
         'pendientes_contrato': pendientes['contratos'] if u.rol == Usuario.CAJERO else 0,
         'pendientes_desembolso': pendientes['desembolsos'],
     }

@@ -118,7 +118,7 @@
       <a class="btn btn-outline-secondary" href="{% url 'fondos' %}">Revisar apertura de caja</a>
     {% endif %}
     {% if puede_entregar and caja_propia %}
-      <form method="post" action="{% url 'prestamo_entregar' p.pk %}" data-confirm="¿Registrar la entrega de {{ p.monto|soles }} y descontarla de la caja del día?">{% csrf_token %}
+      <form method="post" action="{% url 'prestamo_entregar' p.pk %}" data-confirm="{% if config.modo_pruebas %}¿Registrar el desembolso de prueba por {{ p.monto|soles }} sin afectar la caja ni los fondos reales?{% else %}¿Registrar la entrega de {{ p.monto|soles }} y descontarla de la caja del día?{% endif %}">{% csrf_token %}
         <button class="btn btn-primary">Confirmar desembolso · {{ p.monto|soles }}</button>
       </form>
     {% endif %}
@@ -152,7 +152,7 @@
     <h6 class="fw-bold text-primary"><i class="bi bi-file-text me-1"></i>Condiciones Pactadas</h6>
     <dl class="row small mb-0">
       <dt class="col-6">Capital prestado</dt><dd class="col-6 fw-semibold">{{ p.monto|soles }}</dd>
-      <dt class="col-6">Tasa Efectiva Anual</dt><dd class="col-6">{{ p.tea }}% (Francés)</dd>
+      <dt class="col-6">Tasa Efectiva Anual</dt><dd class="col-6">TEA {{ p.tea }}% · método francés</dd>
       <dt class="col-6">Plazo</dt><dd class="col-6">{{ p.plazo_meses }} cuotas {% if p.mes_calendario %}mensuales{% else %}cada {{ p.dias_entre_cuotas }} días{% endif %}</dd>
       <dt class="col-6">Cuota fija</dt><dd class="col-6 fw-semibold">{{ p.cuota_fija|soles }}</dd>
       <dt class="col-6">Fecha desembolso</dt><dd class="col-6">{{ p.fecha_prestamo|date:"d/m/Y"|default:"Pendiente" }}</dd>

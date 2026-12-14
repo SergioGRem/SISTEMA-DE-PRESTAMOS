@@ -4,17 +4,21 @@
 {% block contenido %}
 <div class="d-flex justify-content-between align-items-center mb-3">
   <div><h3 class="fw-bold mb-1">Tesorería y remesas</h3>
-  <div class="text-muted">Efectivo disponible · {{ fecha_sistema|date:"d/m/Y" }} · {{ user.agencia|default:"Administración general" }}</div></div>
+  <div class="text-muted">Efectivo disponible · {% if config.modo_pruebas %}{{ fecha_caja_real|date:"d/m/Y" }} · caja real{% else %}{{ fecha_sistema|date:"d/m/Y" }}{% endif %} · {{ user.agencia|default:"Administración general" }}</div></div>
   <a href="{% url 'caja_diaria' %}" class="btn btn-outline-primary">Caja diaria</a>
 </div>
+{% if config.modo_pruebas %}
+<p class="alert alert-warning">Modo pruebas: tesorería, remesas y fondos físicos están en solo lectura. Los desembolsos y cobros de prueba no modifican estos saldos.</p>
+{% else %}
 <p class="alert alert-info">Registro interno. El envío descuenta el importe en origen. Confirma la recepción solo después de contar el dinero. Esta pantalla no realiza transferencias bancarias.</p>
+{% endif %}
 <div class="row g-2 mb-4">
 {% for nombre,monto in cuentas %}
 <div class="col-6 col-lg"><div class="card p-3 h-100"><small class="text-muted">{{ nombre }}</small><strong class="fs-5">{{ monto|soles }}</strong></div></div>
 {% endfor %}
 <div class="col-6 col-lg"><div class="card p-3 h-100 bg-dark text-white"><small>En tránsito</small><strong class="fs-5">{{ transito|soles }}</strong></div></div>
 </div>
-{% if cuentas %}
+{% if cuentas and not config.modo_pruebas %}
 <div class="row g-3 mb-4">
 {% if user.es_admin %}
 <div class="col-lg-6"><form method="post" class="card p-3 h-100">{% csrf_token %}
@@ -47,7 +51,7 @@
 <div class="card p-3 mb-2"><div class="d-flex flex-wrap align-items-center gap-3">
   <strong>{{ r.referencia }}</strong><span>{{ r.origen|default:'Central' }} → {{ r.cajero|default:r.destino|default:'Central' }}</span>
   <span>{{ r.fecha|date:'d/m/Y' }} · {{ r.emisor }} · {{ r.motivo }}</span><strong class="ms-auto">{{ r.monto|soles }}</strong>
-  {% if r.puede_recibir %}
+  {% if r.puede_recibir and not config.modo_pruebas %}
   <form method="post">{% csrf_token %}<input type="hidden" name="id" value="{{ r.pk }}">
   <button class="btn btn-success" name="accion" value="recibir">{% if r.cajero_id %}Recibir y abrir caja{% else %}Confirmar recepción{% endif %}</button>
   <button class="btn btn-outline-danger" name="accion" value="devolver">Devolver al origen</button></form>

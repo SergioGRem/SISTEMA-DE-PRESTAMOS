@@ -17,7 +17,6 @@ from .auditoria import registrar_evento
 from .forms import FirmaForm
 from .models import Agencia, Configuracion, JornadaCaja, MovimientoCaja, Pago, Usuario
 from .permisos import rol_requerido
-from .servicios import hoy
 
 DENOMINACIONES = ('200', '100', '50', '20', '10', '5', '2', '1', '0.50', '0.20', '0.10')
 logger = logging.getLogger(__name__)
@@ -58,8 +57,8 @@ class ImporteForm(forms.Form):
 
 def cobros(jornada):
     if hasattr(jornada, 'remesa'):
-        return jornada.cobros.all()
-    return Pago.objects.filter(agencia=jornada.agencia, fecha=jornada.fecha)
+        return jornada.cobros.filter(modo_pruebas=False)
+    return Pago.objects.filter(agencia=jornada.agencia, fecha=jornada.fecha, modo_pruebas=False)
 
 
 def efectivo(jornada):
@@ -136,8 +135,12 @@ def jornada(request, agencia_id):
     ag = get_object_or_404(Agencia,pk=agencia_id)
     if not u.es_admin and u.agencia_id != ag.pk:
         raise Http404
-    fecha = hoy()
+    # La caja física siempre trabaja con la fecha real, incluso con fecha simulada activa.
+    fecha = timezone.localdate()
     if request.method == 'POST':
+        if Configuracion.obtener().modo_pruebas:
+            messages.error(request, 'La caja física está en modo de solo consulta durante las pruebas. Desactive el modo pruebas para operar efectivo real.')
+            return redirect('jornada', ag.pk)
         try:
             with transaction.atomic():
                 Agencia.objects.select_for_update().get(pk=ag.pk)
@@ -155,10 +158,9 @@ def jornada(request, agencia_id):
                     from .tesoreria import saldo
                     if not (u.es_admin or u.es_gerente):
                         raise ValidationError('El movimiento requiere autorización de gerencia.')
-                    modo_pruebas = Configuracion.obtener().modo_pruebas
-                    if accion == 'entrada' and not modo_pruebas and monto > saldo(ag):
+                    if accion == 'entrada' and monto > saldo(ag):
                         raise ValidationError('La sede no tiene efectivo suficiente.')
-                    if accion == 'salida' and not modo_pruebas and monto > efectivo(j):
+                    if accion == 'salida' and monto > efectivo(j):
                         raise ValidationError('El retiro supera el efectivo disponible.')
                     MovimientoCaja.objects.create(jornada=j,usuario=u,motivo=motivo,monto=monto if accion=='entrada' else -monto)
                 elif accion == 'rendir' and j.contado is None and u.pk==j.responsable_id:
