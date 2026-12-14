@@ -14,6 +14,7 @@ from reportlab.lib.units import mm
 from reportlab.platypus import (Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle)
 
 from .models import Configuracion
+from .montos import soles_en_letras
 
 ESTILOS = getSampleStyleSheet()
 NORMAL = ParagraphStyle('n', parent=ESTILOS['Normal'], fontSize=9, leading=12)
@@ -116,10 +117,10 @@ def pdf_comprobante(pago, url_verificacion=''):
                            ('LINEBELOW', (0, 0), (-1, 0), 0.5, colors.black)]))
     el.append(t)
     el.append(Spacer(1, 2 * mm))
-    lineas = [f'<b>TOTAL PAGADO: {_soles(pago.monto)}</b>', f'Medio de pago: {pago.get_medio_display()}']
-    if pago.importe_real_demo:
-        lineas[0] = f'<b>Importe recibido por Yape: {_soles(pago.cobrado)}</b>'
-        lineas.append(f'Aplicado al préstamo: {_soles(pago.monto)}')
+    etiqueta_total = 'Importe aplicado al préstamo' if pago.importe_real_demo else 'Total recibido'
+    lineas = [f'<b>{etiqueta_total}: {_soles(pago.monto)}</b>',
+              f'Son: {escape(soles_en_letras(pago.monto))}',
+              f'Medio de pago: {pago.get_medio_display()}']
     if pago.prepago:
         lineas.append(f'Prepago · Interés descontado: {_soles(pago.ahorro_interes)}')
     if pago.medio == 'EFECTIVO':
@@ -139,7 +140,8 @@ def pdf_comprobante(pago, url_verificacion=''):
     el.append(Spacer(1, 2 * mm))
     if url_verificacion:
         el.append(_qr_imagen(url_verificacion, 32 * mm))
-    el.append(Paragraph('Conserve este comprobante. Gracias por su pago.', chico_c))
+        el.append(Paragraph('QR para verificar esta constancia en el sistema.', chico_c))
+    el.append(Paragraph('Esta constancia no reemplaza el comprobante tributario que corresponda.', chico_c))
     alto = (134 + 6 * len(filas)) * mm
     return _construir(el, pagesize=(ancho, alto), margen=4 * mm)
 

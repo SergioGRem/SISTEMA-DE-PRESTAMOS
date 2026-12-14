@@ -25,8 +25,8 @@
     </table>
     <dl class="row small mb-0">
         {% if pago.prepago %}<dt class="col-5">Prepago · Interés descontado</dt><dd class="col-7">{{ pago.ahorro_interes|soles }}</dd>{% endif %}
-        {% if pago.importe_real_demo %}<dt class="col-5">Cobro Yape real</dt><dd class="col-7">{{ pago.cobrado|soles }}</dd>{% endif %}
-      <dt class="col-5">{% if pago.importe_real_demo %}Aplicado al préstamo{% else %}Total pagado{% endif %}</dt><dd class="col-7 fw-bold">{{ pago.monto|soles }}</dd>
+      <dt class="col-5">{% if pago.importe_real_demo %}Importe aplicado al préstamo{% else %}Total recibido{% endif %}</dt><dd class="col-7 fw-bold">{{ pago.monto|soles }}</dd>
+      <dt class="col-5">Importe en letras</dt><dd class="col-7 text-uppercase">{{ pago.monto|soles_letras }}</dd>
       <dt class="col-5">Medio</dt><dd class="col-7">{{ pago.get_medio_display }}</dd>
       {% if pago.medio == 'EFECTIVO' %}
         <dt class="col-5">Recibido / vuelto</dt><dd class="col-7">{{ pago.monto_recibido|soles }} / {{ pago.vuelto|soles }}</dd>
@@ -45,8 +45,10 @@
     {% elif pago.prestamo.estado == 'PAGADO' and pago.saldo_despues == 0 %}
       <div class="alert alert-success mt-2 mb-0 text-center fw-bold">PRÉSTAMO CANCELADO</div>
     {% endif %}
+    <p class="small text-muted mt-2 mb-0">Esta constancia no reemplaza el comprobante tributario que corresponda.</p>
     {% if user.es_admin or user.es_gerente %}<a href="{% url 'documento_fiscal' pago.pk %}">Documento tributario</a>{% endif %}
-    <img src="{% url 'qr_recibo' pago.pk %}" width="160" height="160" alt="Escanea con la cámara para verificar este recibo">
+    <img src="{% url 'qr_recibo' pago.pk %}" width="160" height="160" alt="Escanea para verificar esta constancia en el sistema">
+    <p class="small text-muted mb-0">QR para verificar esta constancia en el sistema. No es el QR de un documento tributario SUNAT.</p>
     <div class="d-flex flex-wrap gap-2 mt-3 no-print">
       <a class="btn btn-primary" target="_blank" href="{% url 'comprobante_pdf' pago.pk %}">Imprimir ticket (PDF)</a>
       {% if not pago.anulado %}<a class="btn btn-success" target="_blank" href="{{ whatsapp }}">Enviar por WhatsApp</a>{% endif %}

@@ -8,7 +8,6 @@
       <h5 class="mb-0">{{ config.nombre_empresa }}</h5>
       <div class="small text-muted">RUC {{ config.ruc }} · Verificación de la constancia de cobranza</div>
     </div>
-    {% if pago.importe_real_demo %}<p>Yape recibido {{ pago.cobrado|soles }} · Aplicado al préstamo {{ pago.monto|soles }}</p>{% endif %}
     {% if not valido %}
       <div class="alert alert-danger text-center mb-0">
         <b>CÓDIGO INVÁLIDO O ADULTERADO</b><br>
@@ -24,16 +23,18 @@
       </dl>
     {% else %}
       <div class="alert alert-success text-center">
-        <b>COMPROBANTE AUTÉNTICO Y VIGENTE</b><br>
+        <b>CONSTANCIA AUTÉNTICA Y VIGENTE</b><br>
         {{ pago.numero_comprobante }}
       </div>
       <dl class="row small mb-0">
         <dt class="col-5">Fecha de pago</dt><dd class="col-7">{{ pago.fecha|date:"d/m/Y" }}</dd>
         <dt class="col-5">Agencia</dt><dd class="col-7">{{ pago.agencia }}</dd>
         <dt class="col-5">Referencia</dt><dd class="col-7">{{ pago.numero_comprobante }}</dd>
-        <dt class="col-5">{% if pago.importe_real_demo %}Aplicado al préstamo{% else %}Monto pagado{% endif %}</dt><dd class="col-7 fw-bold">{{ pago.monto|soles }}</dd>
+        <dt class="col-5">{% if pago.importe_real_demo %}Importe aplicado al préstamo{% else %}Total recibido{% endif %}</dt><dd class="col-7 fw-bold">{{ pago.monto|soles }}</dd>
+        <dt class="col-5">Importe en letras</dt><dd class="col-7 text-uppercase">{{ pago.monto|soles_letras }}</dd>
         <dt class="col-5">Medio de pago</dt><dd class="col-7">{{ pago.get_medio_display }}</dd>
       </dl>
+      <p class="small text-muted mt-3 mb-0">Esta verificación confirma el registro interno de la constancia; no valida un comprobante tributario SUNAT.</p>
     {% endif %}
   </div>
 </div></div>

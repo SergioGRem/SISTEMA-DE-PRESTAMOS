@@ -11,6 +11,7 @@ from PIL import Image
 from . import servicios as sv
 from .forms import ClienteForm, PrestamoForm
 from .models import Agencia, Cliente, Configuracion, Pago, Prestamo, Usuario
+from .montos import soles_en_letras
 
 
 def _png_bytes():
@@ -18,6 +19,18 @@ def _png_bytes():
     buf = io.BytesIO()
     img.save(buf, format='PNG')
     return buf.getvalue()
+
+
+class MontoEnLetrasTests(TestCase):
+    def test_importes_comunes_en_soles(self):
+        self.assertEqual(soles_en_letras(Decimal('600.00')), 'SEISCIENTOS Y 00/100 SOLES')
+        self.assertEqual(soles_en_letras(Decimal('1.00')), 'UN SOL')
+        self.assertEqual(soles_en_letras(Decimal('1234.56')), 'MIL DOSCIENTOS TREINTA Y CUATRO Y 56/100 SOLES')
+        self.assertEqual(soles_en_letras(Decimal('21000.00')), 'VEINTIÚN MIL Y 00/100 SOLES')
+
+    def test_redondeo_y_valor_invalido(self):
+        self.assertEqual(soles_en_letras(Decimal('9.999')), 'DIEZ Y 00/100 SOLES')
+        self.assertEqual(soles_en_letras('texto'), '')
 
 
 class SistemaPrestamosTests(TestCase):
