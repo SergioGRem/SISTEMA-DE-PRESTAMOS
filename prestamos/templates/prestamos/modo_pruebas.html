@@ -8,6 +8,8 @@
     <li>Monto mínimo de préstamo S/ {{ config.monto_minimo_pruebas }} (normal: S/ {{ config.monto_minimo }}).</li>
     <li>Se puede registrar préstamos con <b>fecha pasada</b> (incluso de hace años) para generar morosos y judiciales.</li>
     <li>Sin límite de edad del cliente ni monto máximo, y se puede enviar a judicial sin esperar {{ config.dias_para_judicial }} días.</li>
+    <li><b>Operación libre de caja:</b> se puede desembolsar, cobrar y registrar movimientos sin abrir caja, recibir fondos ni validar el efectivo disponible.</li>
+    <li><b>El cupo máximo de crédito de S/ 10,000 por cliente se mantiene</b>, incluso en modo pruebas.</li>
     <li><b>Fecha simulada</b>: el sistema usa esa fecha como "hoy" para colores, mora, pagos y avisos.</li>
   </ul>
   <p class="small text-muted">Las validaciones de formato (DNI de 8 dígitos, celular, DNI único, etc.) siempre se aplican.</p>

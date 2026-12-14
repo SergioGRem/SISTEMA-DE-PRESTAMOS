@@ -428,7 +428,7 @@ def prestamo_entregar(request, pk):
     p = get_object_or_404(Prestamo, pk=pk, agencia_id=request.user.agencia_id)
     try:
         sv.desembolsar(p, request.user)
-        messages.success(request, 'Entrega registrada en caja. Se activó el préstamo y se generó el cronograma.')
+        messages.success(request, 'Desembolso registrado. Se activó el préstamo y se generó el cronograma.')
     except ValidationError as e:
         _error(request, e)
     return redirect('prestamo_detalle', pk)
@@ -532,8 +532,9 @@ def cronograma_pdf(request, pk):
 def pago_nuevo(request, pk):
     p = get_object_or_404(_qs_base(), pk=pk)
     from .models import JornadaCaja
-    if not request.user.agencia_id or not JornadaCaja.objects.filter(
-            agencia_id=request.user.agencia_id, fecha=sv.hoy(), responsable=request.user, rendido__isnull=True).exists():
+    config = Configuracion.obtener()
+    if not config.modo_pruebas and (not request.user.agencia_id or not JornadaCaja.objects.filter(
+            agencia_id=request.user.agencia_id, fecha=sv.hoy(), responsable=request.user, rendido__isnull=True).exists()):
         messages.error(request, 'Antes de solicitar el pago, el cajero responsable debe recibir su fondo y abrir la caja.')
         return redirect('fondos')
     if p.estado not in (Prestamo.ACTIVO, Prestamo.JUDICIAL):

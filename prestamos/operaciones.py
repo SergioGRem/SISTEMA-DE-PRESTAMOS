@@ -14,7 +14,7 @@ from reportlab.lib.utils import ImageReader
 
 from .auditoria import registrar_evento
 from .forms import FirmaForm
-from .models import Agencia, JornadaCaja, MovimientoCaja, Pago, Usuario
+from .models import Agencia, Configuracion, JornadaCaja, MovimientoCaja, Pago, Usuario
 from .permisos import rol_requerido
 from .servicios import hoy
 
@@ -114,9 +114,10 @@ def jornada(request, agencia_id):
                     from .tesoreria import saldo
                     if not (u.es_admin or u.es_gerente):
                         raise ValidationError('El movimiento requiere autorización de gerencia.')
-                    if accion == 'entrada' and monto > saldo(ag):
+                    modo_pruebas = Configuracion.obtener().modo_pruebas
+                    if accion == 'entrada' and not modo_pruebas and monto > saldo(ag):
                         raise ValidationError('La sede no tiene efectivo suficiente.')
-                    if accion == 'salida' and monto > efectivo(j):
+                    if accion == 'salida' and not modo_pruebas and monto > efectivo(j):
                         raise ValidationError('El retiro supera el efectivo disponible.')
                     MovimientoCaja.objects.create(jornada=j,usuario=u,motivo=motivo,monto=monto if accion=='entrada' else -monto)
                 elif accion == 'rendir' and j.contado is None and u.pk==j.responsable_id:

@@ -502,6 +502,10 @@ def _activar(prestamo, fecha):
 
 def caja_abierta(agencia, fecha, usuario):
     j = JornadaCaja.objects.select_for_update().filter(agencia=agencia, fecha=fecha, rendido__isnull=True).first()
+    # En modo pruebas la caja es opcional: si hay una jornada abierta se registra
+    # el movimiento, pero ninguna operación depende de ella.
+    if Configuracion.obtener().modo_pruebas:
+        return j if j and j.responsable_id == usuario.pk and usuario.agencia_id == agencia.pk else None
     if not j or j.responsable_id != usuario.pk or usuario.agencia_id != agencia.pk:
         raise ValidationError('El cajero responsable debe abrir la caja de hoy desde Tesorería.')
     return j
@@ -538,17 +542,19 @@ def desembolsar(prestamo, usuario):
     ag = Agencia.objects.select_for_update().get(pk=p.agencia_id)
     fecha = hoy()
     j = caja_abierta(ag, fecha, usuario)
-    if p.monto > efectivo(j):
+    modo_pruebas = Configuracion.obtener().modo_pruebas
+    if j and not modo_pruebas and p.monto > efectivo(j):
         raise ValidationError('Efectivo insuficiente. Solicite una reposición al gerente.')
-    MovimientoCaja.objects.create(jornada=j, prestamo=p, usuario=usuario, monto=-p.monto,
-                                   motivo=f'Desembolso del préstamo {p.codigo}')
+    if j:
+        MovimientoCaja.objects.create(jornada=j, prestamo=p, usuario=usuario, monto=-p.monto,
+                                       motivo=f'Desembolso del préstamo {p.codigo}')
     # El contrato presenta fechas propuestas sujetas a confirmación al desembolsar.
     # La fecha real de entrega y la caja abierta son la fuente del cronograma definitivo.
     _activar(p, fecha)
     p.save(update_fields=['estado', 'fecha_prestamo', 'cuota_fija'])
     registrar_evento('DESEMBOLSO', usuario=usuario, agencia=ag, entidad='Prestamo',
                      referencia=p.codigo,
-                     detalle=f'Caja {j.pk} · S/ {p.monto} · Fecha pactada {p.fecha_solicitada or "—"} · Fecha efectiva {fecha}')
+                     detalle=f'{("Caja " + str(j.pk)) if j else "Modo pruebas sin apertura de caja"} · S/ {p.monto} · Fecha pactada {p.fecha_solicitada or "—"} · Fecha efectiva {fecha}')
     return p
 
 
@@ -732,7 +738,8 @@ def anular_pago(pago, usuario, motivo):
     revirtiendo exactamente capital, interés y mora aplicados a cada cuota."""
     pago = Pago.objects.select_for_update().select_related('prestamo').get(pk=pago.pk)
     Agencia.objects.select_for_update().get(pk=pago.agencia_id)
-    if JornadaCaja.objects.filter(agencia_id=pago.agencia_id,fecha=pago.fecha,rendido__isnull=False).exists():
+    modo_pruebas = Configuracion.obtener().modo_pruebas
+    if not modo_pruebas and JornadaCaja.objects.filter(agencia_id=pago.agencia_id,fecha=pago.fecha,rendido__isnull=False).exists():
         raise ValidationError('El pago pertenece a una caja rendida.')
     if pago.anulado:
         raise ValidationError('Este pago ya se encuentra anulado.')
@@ -742,7 +749,7 @@ def anular_pago(pago, usuario, motivo):
     )
     if not (usuario.es_admin or es_gerente_sede):
         raise ValidationError('Solo el gerente de la agencia o el administrador pueden anular pagos.')
-    if pago.medio == Pago.EFECTIVO:
+    if pago.medio == Pago.EFECTIVO and not modo_pruebas:
         from .operaciones import efectivo
         j = JornadaCaja.objects.filter(agencia=pago.agencia, fecha=pago.fecha).first()
         if j and pago.monto > efectivo(j):
