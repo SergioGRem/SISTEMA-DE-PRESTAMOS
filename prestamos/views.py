@@ -730,7 +730,11 @@ def caja_diaria_pdf(request):
     fecha, agencia, resumen, por_cajero, pagos = _datos_caja(request)
     from .models import JornadaCaja
     cierre = JornadaCaja.objects.filter(agencia=agencia,fecha=fecha,aprobado__isnull=False).first() if agencia else None
-    data = bytes(cierre.acta) if cierre else pdf_cierre_caja(fecha, agencia, resumen, por_cajero, pagos, request.user)
+    if cierre:
+        from .operaciones import acta_firmada
+        data = acta_firmada(cierre)
+    else:
+        data = pdf_cierre_caja(fecha, agencia, resumen, por_cajero, pagos, request.user)
     resp = HttpResponse(data, content_type='application/pdf')
     cod = agencia.codigo if agencia else 'GLOBAL'
     resp['Content-Disposition'] = f'inline; filename="cierre_caja_{cod}_{fecha:%Y%m%d}.pdf"'

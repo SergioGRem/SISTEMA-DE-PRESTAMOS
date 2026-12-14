@@ -144,7 +144,8 @@ def pdf_comprobante(pago, url_verificacion=''):
     return _construir(el, pagesize=(ancho, alto), margen=4 * mm)
 
 
-def pdf_cierre_caja(fecha, agencia, resumen, por_cajero, pagos, emitido_por, jornada=None, firma_gerente=None):
+def pdf_cierre_caja(fecha, agencia, resumen, por_cajero, pagos, emitido_por, jornada=None,
+                    firma_empresa=None, firmante_empresa=None):
     """Arqueo diario con resumen financiero y firmas legibles para archivo e impresión."""
     config = Configuracion.obtener()
     nombre_sede = agencia.nombre if agencia else 'CONSOLIDADO TODAS LAS AGENCIAS'
@@ -246,17 +247,16 @@ def pdf_cierre_caja(fecha, agencia, resumen, por_cajero, pagos, emitido_por, jor
         el.append(Spacer(1, 6 * mm))
         el.append(Paragraph('FIRMAS DE RESPONSABILIDAD', SUB))
         hora_caja = jornada.rendido.astimezone(ZoneInfo('America/Lima')).strftime('%d/%m/%Y %H:%M')
-        hora_gerencia = jornada.aprobado.astimezone(ZoneInfo('America/Lima')).strftime('%d/%m/%Y %H:%M')
         firma_caja = (Image(io.BytesIO(bytes(jornada.firma_caja)), width=48*mm, height=18*mm, kind='proportional')
                       if jornada.firma_caja else Paragraph('Firma no disponible', CENTRO))
-        firma_gte = (Image(io.BytesIO(firma_gerente), width=48*mm, height=18*mm, kind='proportional')
-                     if firma_gerente else Paragraph('Firma no disponible', CENTRO))
+        firma_empresa_img = (Image(io.BytesIO(firma_empresa), width=48*mm, height=18*mm, kind='proportional')
+                             if firma_empresa else Paragraph('Firma no disponible', CENTRO))
 
-        def bloque_firma(rol, firma, persona, momento):
+        def bloque_firma(rol, firma, persona, leyenda):
             bloque = Table([
                 [Paragraph(f'<b>{rol}</b>', CENTRO)], [firma],
                 [Paragraph(f'<b>{escape(str(persona))}</b>', CENTRO)],
-                [Paragraph(f'Firma registrada · {momento}', CENTRO)],
+                [Paragraph(leyenda, CENTRO)],
             ], colWidths=[85*mm], rowHeights=[8*mm, 23*mm, 8*mm, 8*mm])
             bloque.setStyle(TableStyle([
                 ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#20334D')),
@@ -270,8 +270,10 @@ def pdf_cierre_caja(fecha, agencia, resumen, por_cajero, pagos, emitido_por, jor
             return bloque
 
         firmas = Table([[
-            bloque_firma('CAJERO RESPONSABLE', firma_caja, jornada.responsable, hora_caja),
-            bloque_firma('GERENCIA DE SEDE', firma_gte, jornada.gerente or '—', hora_gerencia),
+            bloque_firma('CAJERO RESPONSABLE', firma_caja, jornada.responsable,
+                         f'Firma registrada · {hora_caja}'),
+            bloque_firma('REPRESENTANTE AUTORIZADO DE LA EMPRESA', firma_empresa_img,
+                         firmante_empresa or '—', 'Firma autorizada de la empresa'),
         ]], colWidths=[90*mm, 90*mm])
         firmas.setStyle(TableStyle([
             ('VALIGN', (0, 0), (-1, -1), 'TOP'),

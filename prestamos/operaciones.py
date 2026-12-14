@@ -84,11 +84,46 @@ def imagen_firma(usuario):
 def acta(jornada, gerente):
     from .pdf import pdf_cierre_caja
     from .views import resumen_pagos
+    from .servicios import _firmante_empresa_autorizado
+    firmante_empresa = _firmante_empresa_autorizado()
     pagos = list(cobros(jornada).select_related(
-        'usuario','prestamo__cliente').order_by('fecha_hora_registro'))
+        'usuario','prestamo__cliente').filter(
+            fecha_hora_registro__lte=jornada.aprobado
+        ).order_by('fecha_hora_registro'))
     resumen,cajeros = resumen_pagos(pagos)
-    return pdf_cierre_caja(jornada.fecha,jornada.agencia,resumen,cajeros,pagos,gerente,
-                           jornada=jornada, firma_gerente=imagen_firma(gerente))
+    return pdf_cierre_caja(
+        jornada.fecha, jornada.agencia, resumen, cajeros, pagos, gerente,
+        jornada=jornada, firma_empresa=imagen_firma(firmante_empresa),
+        firmante_empresa=firmante_empresa,
+    )
+
+
+@transaction.atomic
+def acta_firmada(jornada):
+    """Reemite una sola vez los cierres antiguos con la firma oficial de la empresa."""
+    from pypdf import PdfReader
+
+    jornada = JornadaCaja.objects.select_for_update().select_related(
+        'agencia', 'responsable', 'gerente'
+    ).get(pk=jornada.pk)
+    data = bytes(jornada.acta or b'')
+    try:
+        texto = '\n'.join(p.extract_text() or '' for p in PdfReader(BytesIO(data)).pages)
+    except Exception:
+        texto = ''
+    if 'GERENCIA DE SEDE' not in texto:
+        return data
+
+    data = acta(jornada, jornada.gerente)
+    jornada.acta = data
+    jornada.save(update_fields=['acta'])
+    registrar_evento(
+        'CAJA_ACTA_REEMITIDA',
+        usuario=jornada.gerente, agencia=jornada.agencia,
+        entidad='Caja', referencia=str(jornada.pk),
+        detalle='Acta reemitida con la firma autorizada de la empresa.',
+    )
+    return data
 
 
 @login_required
@@ -171,4 +206,4 @@ def acta_pdf(request,pk):
     j=get_object_or_404(JornadaCaja,pk=pk,aprobado__isnull=False)
     if not request.user.es_admin and request.user.agencia_id!=j.agencia_id:
         raise Http404
-    return HttpResponse(bytes(j.acta),content_type='application/pdf')
+    return HttpResponse(acta_firmada(j),content_type='application/pdf')
