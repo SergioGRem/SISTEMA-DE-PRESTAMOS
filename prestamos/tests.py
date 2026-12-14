@@ -315,6 +315,7 @@ class SistemaPrestamosTests(TestCase):
         p.refresh_from_db()
         primera_cuota = Cuota.objects.get(prestamo=p, numero=1)
         self.assertEqual(p.fecha_prestamo, fecha_elegida)
+        self.assertEqual(timezone.localtime(p.fecha_tyc).date(), fecha_elegida)
         self.assertEqual(primera_cuota.fecha_vencimiento, fecha_elegida + timedelta(days=30))
         self.assertFalse(MovimientoCaja.objects.filter(jornada=caja_real).exists())
         self.assertEqual(efectivo(caja_real), Decimal('2000.00'))

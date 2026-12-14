@@ -6,7 +6,7 @@ Toda la aritmética monetaria usa Decimal redondeado a 2 decimales (ROUND_HALF_U
 import calendar
 from dateutil.relativedelta import relativedelta
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from decimal import ROUND_HALF_UP, Decimal
 
 from django.conf import settings
@@ -315,6 +315,12 @@ def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitad
     agencia = Agencia.objects.select_for_update().get(pk=cliente.agencia_id)
     agencia.ultimo_prestamo += 1
     agencia.save(update_fields=['ultimo_prestamo'])
+    fecha_tyc = timezone.now()
+    if config.modo_pruebas and fecha_solicitada:
+        # Los documentos de una prueba usan la fecha del caso elegido; fecha_registro
+        # conserva por separado la marca de tiempo real de auditoría.
+        hora_local = timezone.localtime(fecha_tyc).time().replace(tzinfo=None)
+        fecha_tyc = timezone.make_aware(datetime.combine(fecha_solicitada, hora_local))
     p = Prestamo.objects.create(
         codigo=f'{agencia.codigo}-P{agencia.ultimo_prestamo:06d}',
         cliente=cliente,
@@ -328,7 +334,7 @@ def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitad
         dias_entre_cuotas=config.dias_entre_cuotas, mes_calendario=False,
         fecha_solicitada=fecha_solicitada if config.modo_pruebas else None,
         tyc_aceptado=True, requiere_ejemplar=requiere_ejemplar,
-        fecha_tyc=timezone.now(),
+        fecha_tyc=fecha_tyc,
         tyc_texto=config.condiciones_vigentes,
         empresa_snapshot=f'{config.nombre_empresa} | RUC {config.ruc} | {config.direccion_empresa}',
         registrado_por=usuario,
