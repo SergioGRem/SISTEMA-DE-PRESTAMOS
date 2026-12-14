@@ -323,7 +323,9 @@ def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitad
         tea=config.tea,
         mora_diaria=config.mora_diaria,
         plazo_meses=plazo,
-        dias_entre_cuotas=config.dias_entre_cuotas, mes_calendario=config.dias_entre_cuotas == 30,
+        # Los nuevos préstamos usan intervalos exactos. ``mes_calendario`` queda
+        # reservado para conservar cronogramas históricos ya pactados.
+        dias_entre_cuotas=config.dias_entre_cuotas, mes_calendario=False,
         fecha_solicitada=fecha_solicitada if config.modo_pruebas else None,
         tyc_aceptado=True, requiere_ejemplar=requiere_ejemplar,
         fecha_tyc=timezone.now(),

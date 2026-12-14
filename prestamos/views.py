@@ -870,7 +870,7 @@ def api_cuota_estimada(request):
             return JsonResponse({'ok': False})
         if inicio.year < 1990 or inicio > sv.hoy(config):
             return JsonResponse({'ok': False})
-    filas = sv.generar_cronograma(monto, config.tea, plazo, inicio, config.dias_entre_cuotas, mensual=config.dias_entre_cuotas == 30)
+    filas = sv.generar_cronograma(monto, config.tea, plazo, inicio, config.dias_entre_cuotas)
     cuota = filas[0]['monto']
     total_intereses = sum((f['interes'] for f in filas), Decimal('0.00'))
     return JsonResponse({

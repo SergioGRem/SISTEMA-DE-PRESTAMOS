@@ -41,7 +41,7 @@ def vista_previa(form, tipo):
         cliente=form.cliente, agencia=form.cliente.agencia, codigo='BORRADOR',
         monto=datos['monto'], plazo_meses=datos['plazo_meses'], tea=config.tea,
         mora_diaria=config.mora_diaria, dias_entre_cuotas=config.dias_entre_cuotas,
-        mes_calendario=config.dias_entre_cuotas == 30, tyc_texto=config.condiciones_vigentes,
+        mes_calendario=False, tyc_texto=config.condiciones_vigentes,
         fecha_solicitada=datos.get('fecha_prestamo') or servicios.hoy(config),
     )
     if tipo in ('privacidad', 'origen'):

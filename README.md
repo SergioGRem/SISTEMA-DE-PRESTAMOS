@@ -34,7 +34,7 @@ Abre en el navegador: http://127.0.0.1:8000/
 
 - **Lista inicial:** muestra únicamente préstamos de la sucursal del usuario logueado que están vigentes en el mes actual más todos los morosos. Los **pagados**, **judiciales** y de **otras sucursales** están ocultos salvo búsqueda o filtro explícito.
 - **Colores:** 🔴 Rojo (moroso), 🟡 Amarillo (vence hoy), 🟢 Verde (vence esta semana), ⚫ Negro (pagado).
-- El ejemplo usa TEA de 30 % y método francés. Los nuevos préstamos mensuales vencen por mes calendario y se conservan los cronogramas históricos.
+- El ejemplo usa TEA de 30 % y método francés. Los nuevos préstamos vencen cada 30 días exactos; se conservan sin cambios los cronogramas históricos ya pactados.
 - **Cronograma y contrato.** Tras la aceptación, otro responsable firma y archiva el PDF suscrito. El cajero confirma la entrega desde la caja abierta y se genera el cronograma.
 - Un titular puede tener varios préstamos. Los pendientes, activos y judiciales ocupan su importe original dentro del límite global de S/ 10 000. La cancelación libera el importe y la anulación del pago final lo vuelve a ocupar.
 - La mora académica del 1 % diario se suspende desde el día siguiente al abono vencido hasta fin de mes y se reanuda sobre el saldo pendiente. No usar esta tasa para créditos reales.

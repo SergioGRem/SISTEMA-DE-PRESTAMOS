@@ -701,7 +701,7 @@ class SistemaPrestamosTests(TestCase):
         cuotas = list(p.cuotas.all())
         self.assertEqual(len(cuotas), 3)
         self.assertEqual(sum(c.capital for c in cuotas), Decimal('1000.00'))
-        self.assertEqual(cuotas[0].fecha_vencimiento, date(2027, 1, 8))  # Un mes calendario
+        self.assertEqual(cuotas[0].fecha_vencimiento, date(2027, 1, 7))  # 30 días exactos
 
     def test_doble_dni_bloqueado_y_prestamos_dentro_del_cupo(self):
         cl = self._cliente('20000002')

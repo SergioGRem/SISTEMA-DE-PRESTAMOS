@@ -86,9 +86,7 @@ class Configuracion(models.Model):
 
     @property
     def condiciones_vigentes(self):
-        frecuencia = ('por mes calendario' if self.dias_entre_cuotas == 30
-                      else f'cada {self.dias_entre_cuotas} días')
-        return self.terminos_condiciones.replace('cuotas cada 30 días', 'cuotas ' + frecuencia)
+        return self.terminos_condiciones
 
     @property
     def monto_minimo_vigente(self):

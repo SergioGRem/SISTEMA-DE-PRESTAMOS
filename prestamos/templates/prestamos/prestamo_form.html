@@ -4,7 +4,7 @@
 <div class="row justify-content-center"><div class="col-lg-8"><div class="card p-4">
   <h4 class="mb-1"><i class="bi bi-file-earmark-plus text-primary me-2"></i>Solicitud de préstamo</h4>
   <p class="small text-muted mb-3">
-    TEA {{ config.tea }}% · {% if config.dias_entre_cuotas == 30 %}cuotas mensuales{% else %}cuotas cada {{ config.dias_entre_cuotas }} días{% endif %} ·
+    TEA {{ config.tea }}% · cuotas cada {{ config.dias_entre_cuotas }} días ·
     plazo {{ config.plazo_minimo }} a {{ config.plazo_maximo }} meses ·
     mínimo {{ config.monto_minimo_vigente|soles }} · hasta {{ config.limite_solicitud|soles }} según cupo disponible ·
     mora del {{ config.mora_diaria }}% diario.

@@ -47,6 +47,7 @@ public class Inicio extends Activity {
         android.content.SharedPreferences stats=getSharedPreferences("estadisticas",MODE_PRIVATE);
         estado.setText((getSharedPreferences("puente",MODE_PRIVATE).contains("config") ? "Sistema vinculado" : "Falta vincular el sistema")
             + (permiso ? " · Permiso activo" : " · Falta permiso")
+            + (stats.getBoolean("receptor_conectado",false) ? " · Receptor conectado" : " · Receptor desconectado")
             + "\nAvisos Yape vistos: " + stats.getInt("vistas",0)
             + " · Reconocidos: " + stats.getInt("reconocidas",0)
             + " · No reconocidos: " + stats.getInt("no_reconocidas",0)

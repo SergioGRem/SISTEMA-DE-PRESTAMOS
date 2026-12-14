@@ -1,6 +1,7 @@
 package pe.costanorte.avisos;
 
 import android.app.Notification;
+import android.content.ComponentName;
 import android.content.SharedPreferences;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
@@ -32,7 +33,23 @@ public class Receptor extends NotificationListenerService {
         cola.scheduleWithFixedDelay(this::enviarPendientes,2,15,TimeUnit.SECONDS);
     }
     @Override public void onDestroy(){cola.shutdownNow(); super.onDestroy();}
+    @Override public void onListenerConnected(){
+        super.onListenerConnected();
+        getSharedPreferences("estadisticas",0).edit().putBoolean("receptor_conectado",true).apply();
+        try {
+            StatusBarNotification[] activos=getActiveNotifications();
+            if(activos!=null) for(StatusBarNotification aviso:activos) procesar(aviso);
+        }catch(SecurityException ignored){}
+    }
+    @Override public void onListenerDisconnected(){
+        getSharedPreferences("estadisticas",0).edit().putBoolean("receptor_conectado",false).apply();
+        super.onListenerDisconnected();
+        requestRebind(new ComponentName(this,Receptor.class));
+    }
     @Override public void onNotificationPosted(StatusBarNotification sbn){
+        procesar(sbn);
+    }
+    private void procesar(StatusBarNotification sbn){
         if(!YAPE.equals(sbn.getPackageName())) return;
         contar("vistas");
         Notification n=sbn.getNotification();
