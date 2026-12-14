@@ -126,9 +126,16 @@ class Expediente:
         self.base, self.plan, self.tcea = condiciones(p)
         self.total = sum(f['monto'] for f in self.plan)
         self.frecuencia = 'Mensual por mes calendario' if p.mes_calendario else f'Cada {p.dias_entre_cuotas} días'
-        self.mora = (f'La mora se calcula al {p.mora_diaria}% diario sobre el saldo vencido de la cuota '
-                     'desde el día siguiente al vencimiento. Al amortizar deuda vencida, la mora se suspende desde el día '
-                     'siguiente al abono hasta fin de mes y se reanuda el primer día del mes siguiente sobre el saldo pendiente.')
+        if p.mora_compuesta:
+            self.mora = (f'La mora compuesta se calcula al {p.mora_diaria}% diario sobre el saldo vencido de la cuota más '
+                         'la mora acumulada pendiente, desde el día siguiente al vencimiento. Al amortizar deuda vencida, '
+                         'la mora se suspende desde el día siguiente al abono hasta fin de mes y se reanuda el primer día '
+                         'del mes siguiente sobre el saldo pendiente.')
+        else:
+            self.mora = (f'La mora se calcula al {p.mora_diaria}% diario sobre el saldo vencido de la cuota '
+                         'desde el día siguiente al vencimiento. Al amortizar deuda vencida, la mora se suspende desde '
+                         'el día siguiente al abono hasta fin de mes y se reanuda el primer día del mes siguiente sobre '
+                         'el saldo pendiente.')
         self.demo = getattr(settings, 'YAPE_DEMO', False)
         self.estado = ('BORRADOR' if not p.pk else 'RECHAZADO' if p.estado == p.RECHAZADO else
                        'PENDIENTE DE FIRMA DEL CLIENTE' if p.estado == p.PENDIENTE and not p.ejemplar_firmado else

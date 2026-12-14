@@ -152,11 +152,11 @@
     <h6 class="fw-bold text-primary"><i class="bi bi-file-text me-1"></i>Condiciones Pactadas</h6>
     <dl class="row small mb-0">
       <dt class="col-6">Capital prestado</dt><dd class="col-6 fw-semibold">{{ p.monto|soles }}</dd>
-      <dt class="col-6">Tasa Efectiva Anual</dt><dd class="col-6">TEA {{ p.tea }}% · método francés</dd>
+      <dt class="col-6">TEA del crédito</dt><dd class="col-6">{{ p.tea }}% · método francés</dd>
       <dt class="col-6">Plazo</dt><dd class="col-6">{{ p.plazo_meses }} cuotas {% if p.mes_calendario %}mensuales{% else %}cada {{ p.dias_entre_cuotas }} días{% endif %}</dd>
       <dt class="col-6">Cuota fija</dt><dd class="col-6 fw-semibold">{{ p.cuota_fija|soles }}</dd>
       <dt class="col-6">Fecha desembolso</dt><dd class="col-6">{{ p.fecha_prestamo|date:"d/m/Y"|default:"Pendiente" }}</dd>
-      <dt class="col-6">Penalidad mora</dt><dd class="col-6">{{ p.mora_diaria }}% diario</dd>
+      <dt class="col-6">Mora diaria{% if p.mora_compuesta %} compuesta{% endif %}</dt><dd class="col-6">{{ p.mora_diaria }}%</dd>
       <dt class="col-6">Registrado por</dt><dd class="col-6">{{ p.registrado_por }}</dd>
       <dt class="col-6">Representante de la empresa</dt><dd class="col-6">{{ p.gerente_firmante|default:"-" }}</dd>
       <dt class="col-6">TyC aceptados</dt><dd class="col-6">{{ p.fecha_tyc|date:"d/m/Y H:i" }}</dd>

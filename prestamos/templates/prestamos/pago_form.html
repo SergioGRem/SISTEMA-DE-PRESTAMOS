@@ -14,7 +14,7 @@
       </div>
       <table class="table table-sm small mb-2">
         <tr><td>Deuda de cuotas vencidas</td><td class="text-end fw-semibold text-danger">{{ ec.deuda_vencida|soles }}</td></tr>
-        <tr><td>Mora acumulada ({{ p.mora_diaria }}% diario)</td><td class="text-end fw-semibold text-danger">{{ ec.mora_pendiente|soles }}</td></tr>
+        <tr><td>Mora acumulada{% if p.mora_compuesta %} compuesta{% endif %} ({{ p.mora_diaria }}% diario)</td><td class="text-end fw-semibold text-danger">{{ ec.mora_pendiente|soles }}</td></tr>
         <tr class="table-warning fw-bold"><td>Exigible hoy (vencido + mora + hoy)</td><td class="text-end">{{ ec.a_pagar_hoy|soles }}</td></tr>
         {% if ec.proxima %}<tr><td>Próxima cuota N° {{ ec.proxima.cuota.numero }} ({{ ec.proxima.cuota.fecha_vencimiento|date:"d/m/Y" }})</td>
           <td class="text-end">{{ ec.proxima.total_pendiente|soles }}</td></tr>{% endif %}

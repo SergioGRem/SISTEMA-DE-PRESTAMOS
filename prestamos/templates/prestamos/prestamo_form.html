@@ -7,7 +7,7 @@
     TEA {{ config.tea }}% · cuotas cada {{ config.dias_entre_cuotas }} días ·
     plazo {{ config.plazo_minimo }} a {{ config.plazo_maximo }} meses ·
     mínimo {{ config.monto_minimo_vigente|soles }} · hasta {{ config.limite_solicitud|soles }} según cupo disponible ·
-    mora del {{ config.mora_diaria }}% diario.
+    mora compuesta del {{ config.mora_diaria }}% diario sobre la cuota vencida más la mora acumulada pendiente.
     Los campos con <span class="text-danger fw-bold">*</span> son obligatorios. El cronograma oficial se genera al confirmar el desembolso.
   </p>
   <form method="post" id="solicitud" novalidate>{% csrf_token %}
@@ -58,7 +58,9 @@
     </section>
     <label class="form-label fw-semibold">Condiciones de la solicitud</label>
     <p class="small text-muted">Revise con el cliente las condiciones de pago, el contrato y los anexos disponibles antes de registrar la solicitud. Estas condiciones se presentan por separado y no modifican el contrato de mutuo.</p>
-    <div class="border rounded p-2 mb-2 bg-light small" style="max-height:200px;overflow:auto;white-space:pre-line">{{ config.condiciones_vigentes }}</div>
+    <div class="border rounded p-2 mb-2 bg-light small" style="max-height:200px;overflow:auto;white-space:pre-line">{{ config.condiciones_vigentes }}
+
+Regla complementaria de mora: para este préstamo, la mora se calcula al {{ config.mora_diaria }}% diario sobre el saldo vencido de cada cuota más la mora acumulada y pendiente de esa misma cuota. Un abono a deuda vencida suspende el devengo desde el día siguiente al abono hasta el fin del mes calendario; luego se reanuda sobre los saldos pendientes.</div>
     <div class="form-check mb-3">
       {{ form.tyc }}
       <label class="form-check-label fw-semibold" for="{{ form.tyc.id_for_label }}">

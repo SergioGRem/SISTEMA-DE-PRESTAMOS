@@ -25,6 +25,13 @@ CENT = Decimal('0.01')
 CERO = Decimal('0.00')
 DECIMA = Decimal('0.10')
 DIAS_MORA_PARA_JUDICIAL_AUTOMATICO = 365
+REGLA_MORA_COMPUESTA = (
+    'Regla complementaria de mora: para este préstamo, la mora se calcula al '
+    '{tasa}% diario sobre el saldo vencido de cada cuota más la mora acumulada y pendiente '
+    'de esa misma cuota. Un abono a deuda vencida suspende el devengo desde el día '
+    'siguiente al abono hasta el fin del mes calendario; luego se reanuda sobre los '
+    'saldos pendientes.'
+)
 
 
 def r2(valor):
@@ -148,6 +155,39 @@ def mora_acumulada(cuota, hasta, pagos_cuota, congelados, tasa_diaria):
             break
         mora += r2(pendiente * tasa * (b - a).days)
     return mora
+
+
+def mora_compuesta_acumulada(cuota, hasta, pagos_cuota, pagos_mora, congelados, tasa_diaria):
+    """Calcula mora diaria sobre cuota vencida más mora devengada y aún impaga.
+
+    Se cobra la mora del día y luego se aplican los pagos de ese día; el abono
+    reduce cuota y mora desde el día siguiente. La suspensión mensual conserva
+    la regla pactada de amortización.
+    """
+    venc = cuota.fecha_vencimiento
+    if hasta <= venc:
+        return CERO
+    tasa = Decimal(tasa_diaria) / Decimal(100)
+    pagos_base = {}
+    for fecha, importe in pagos_cuota:
+        pagos_base[fecha] = pagos_base.get(fecha, CERO) + importe
+    pagos_fee = {}
+    for fecha, importe in pagos_mora:
+        pagos_fee[fecha] = pagos_fee.get(fecha, CERO) + importe
+    base_pendiente = cuota.monto
+    mora_pendiente = CERO
+    generada = CERO
+    fecha = venc + timedelta(days=1)
+    while fecha <= hasta:
+        congelado = any(inicio < fecha <= fin for inicio, fin in congelados)
+        if not congelado and (base_pendiente > 0 or mora_pendiente > 0):
+            diaria = r2((base_pendiente + mora_pendiente) * tasa)
+            mora_pendiente += diaria
+            generada += diaria
+        mora_pendiente = max(CERO, mora_pendiente - pagos_fee.get(fecha, CERO))
+        base_pendiente = max(CERO, base_pendiente - pagos_base.get(fecha, CERO))
+        fecha += timedelta(days=1)
+    return generada
 
 
 # ---------------------------------------------------------------- estado de cuenta
@@ -275,9 +315,15 @@ def estado_cuenta(prestamo, fecha=None):
     for cuota in prestamo.cuotas.all():
         detalles = [d for d in cuota.detalles.all() if d.pago_id in pagos_fecha]
         pagos_cuota = sorted((pagos_fecha[d.pago_id], d.capital + d.interes) for d in detalles)
+        pagos_mora = sorted((pagos_fecha[d.pago_id], d.mora) for d in detalles)
         pendiente = cuota.monto - sum((m for _, m in pagos_cuota), CERO)
         mora_pagada = sum((d.mora for d in detalles), CERO)
-        mora_gen = mora_acumulada(cuota, fecha, pagos_cuota, congelados, prestamo.mora_diaria)
+        if prestamo.mora_compuesta:
+            mora_gen = mora_compuesta_acumulada(
+                cuota, fecha, pagos_cuota, pagos_mora, congelados, prestamo.mora_diaria,
+            )
+        else:
+            mora_gen = mora_acumulada(cuota, fecha, pagos_cuota, congelados, prestamo.mora_diaria)
         mora_pend = max(mora_gen - mora_pagada, CERO)
         estado, color = _clasificar(cuota, pendiente, fecha, mora_pend)
         dias = (fecha - cuota.fecha_vencimiento).days if estado == 'VENCIDA' else 0
@@ -372,6 +418,7 @@ def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitad
         monto=r2(monto),
         tea=config.tea,
         mora_diaria=config.mora_diaria,
+        mora_compuesta=True,
         plazo_meses=plazo,
         # Los nuevos préstamos usan intervalos exactos. ``mes_calendario`` queda
         # reservado para conservar cronogramas históricos ya pactados.
@@ -379,7 +426,10 @@ def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitad
         fecha_solicitada=fecha_solicitada if config.modo_pruebas else None,
         tyc_aceptado=True, requiere_ejemplar=requiere_ejemplar,
         fecha_tyc=fecha_tyc,
-        tyc_texto=config.condiciones_vigentes,
+        tyc_texto='\n\n'.join(filter(None, [
+            config.condiciones_vigentes,
+            REGLA_MORA_COMPUESTA.format(tasa=config.mora_diaria),
+        ])),
         empresa_snapshot=f'{config.nombre_empresa} | RUC {config.ruc} | {config.direccion_empresa}',
         registrado_por=usuario,
     )

@@ -227,6 +227,10 @@ class Prestamo(models.Model):
                                 validators=[MinValueValidator(Decimal('0.01'))])
     tea = models.DecimalField(max_digits=6, decimal_places=2)
     mora_diaria = models.DecimalField(max_digits=5, decimal_places=2)
+    mora_compuesta = models.BooleanField(
+        default=False,
+        help_text='Snapshot de la regla de mora. Los préstamos antiguos conservan su cálculo original.',
+    )
     plazo_meses = models.PositiveIntegerField()
     dias_entre_cuotas = models.PositiveIntegerField(default=30)
     fecha_prestamo = models.DateField(null=True, blank=True,
