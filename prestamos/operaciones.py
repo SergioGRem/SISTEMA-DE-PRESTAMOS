@@ -1,5 +1,6 @@
 from decimal import Decimal
 from io import BytesIO
+import logging
 
 from django import forms
 from django.contrib import messages
@@ -19,6 +20,7 @@ from .permisos import rol_requerido
 from .servicios import hoy
 
 DENOMINACIONES = ('200', '100', '50', '20', '10', '5', '2', '1', '0.50', '0.20', '0.10')
+logger = logging.getLogger(__name__)
 
 
 def conteo(datos):
@@ -143,6 +145,16 @@ def jornada(request, agencia_id):
             messages.success(request,'Operación de caja registrada.')
         except ValidationError as exc:
             messages.error(request,' '.join(exc.messages))
+        except Exception:
+            logger.exception(
+                'Error procesando caja agencia=%s fecha=%s accion=%s usuario=%s',
+                ag.pk, fecha, request.POST.get('accion', ''), u.pk,
+            )
+            messages.error(
+                request,
+                'No se pudo completar la operación de caja. No se guardaron cambios; '
+                'el error quedó registrado para revisión. Intente nuevamente más tarde.',
+            )
         return redirect('jornada',ag.pk)
     j = JornadaCaja.objects.filter(agencia=ag,fecha=fecha).first()
     from .views import resumen_pagos
