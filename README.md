@@ -55,7 +55,7 @@ Abre en el navegador: http://127.0.0.1:8000/
   - **Bitácora inmutable** (`/bitacora/`) con fecha, usuario, sede, IP y detalle de toda operación crítica.
   - Bloqueo temporal de login tras 5 intentos fallidos, validación/redimensionado seguro de imágenes subidas, páginas 403/404/500 y endpoint `/health/`.
 - **Fase 4 – Infraestructura Plug & Play:**
-  - Adaptador **Supabase Storage / S3** (`django-storages[s3]`), consulta RENIEC por DNI o RUC personal `10 + DNI + dígito` y comando diario `python manage.py tarea_diaria --backup-dir backups`. La tarea clasifica automáticamente la mora de 367 días como cobranza judicial interna; debe ejecutarse diariamente en el entorno desplegado.
+  - Adaptador **Supabase Storage / S3** (`django-storages[s3]`), consulta RENIEC por DNI o RUC personal `10 + DNI + dígito` y comando diario `python manage.py tarea_diaria --backup-dir backups`. La tarea clasifica automáticamente la mora de 365 días como cobranza judicial interna; debe ejecutarse diariamente en el entorno desplegado.
 
 ## Conectar con Supabase (PostgreSQL en la nube)
 

@@ -6,16 +6,19 @@
   <div class="card p-4">
     <div class="text-center">
       <h5 class="mb-0">{{ pago.emisor.nombre_empresa }}</h5>
-      <div class="small">RUC {{ pago.emisor.ruc }} · Cobro en {{ pago.agencia }} · Préstamo de {{ pago.prestamo.agencia }}</div>
-      <h6 class="mt-3 mb-0">CONSTANCIA DE COBRANZA</h6>
-      <div class="fw-bold">{{ pago.numero_comprobante }}</div>
+      <div class="small">RUC {{ pago.emisor.ruc }} · {{ pago.emisor.direccion }}</div>
+      <div class="small">Punto de cobranza: {{ pago.agencia }} · {{ pago.agencia.direccion }}</div>
+      <h6 class="mt-3 mb-0">RECIBO DE PAGO DE PRÉSTAMO</h6>
+      <div class="fw-bold">N.º interno {{ pago.numero_comprobante }}</div>
+      <div class="small text-muted">No es una boleta ni factura electrónica de SUNAT.</div>
       {% if pago.anulado %}<span class="badge bg-danger mt-1">COMPROBANTE ANULADO</span>{% endif %}
     </div>
     <hr>
     <dl class="row small mb-0">
-      <dt class="col-5">Fecha</dt><dd class="col-7">{{ pago.fecha|date:"d/m/Y" }} <span class="text-muted">(reg. {{ pago.fecha_hora_registro|date:"d/m/Y H:i" }})</span></dd>
+      <dt class="col-5">Emisión</dt><dd class="col-7">{{ pago.fecha|date:"d/m/Y" }} {{ pago.fecha_hora_registro|date:"H:i:s" }}</dd>
       <dt class="col-5">Cliente</dt><dd class="col-7">{{ pago.prestamo.cliente.nombre_completo }}</dd>
       <dt class="col-5">{{ pago.prestamo.cliente.tipo_documento }}</dt><dd class="col-7">{{ pago.prestamo.cliente.documento }}</dd>
+      <dt class="col-5">Dirección</dt><dd class="col-7">{{ pago.prestamo.cliente.direccion }}</dd>
       <dt class="col-5">Préstamo</dt><dd class="col-7"><a href="{% url 'prestamo_detalle' pago.prestamo.pk %}">{{ pago.prestamo.codigo }}</a></dd>
     </dl>
     <table class="table table-sm small mt-2">

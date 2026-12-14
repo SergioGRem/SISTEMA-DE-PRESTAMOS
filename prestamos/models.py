@@ -336,9 +336,11 @@ class Pago(models.Model):
         # Las cobranzas históricas importadas no tienen jornada propia.
         config = Configuracion.obtener()
         if self.jornada_id is None and self.prestamo.empresa_snapshot.count(' | ') >= 2:
-            nombre, ruc, _ = self.prestamo.empresa_snapshot.split(' | ', 2)
-            return {'nombre_empresa': nombre, 'ruc': ruc.removeprefix('RUC ').strip()}
-        return {'nombre_empresa': config.nombre_empresa, 'ruc': config.ruc}
+            nombre, ruc, direccion = self.prestamo.empresa_snapshot.split(' | ', 2)
+            return {'nombre_empresa': nombre, 'ruc': ruc.removeprefix('RUC ').strip(),
+                    'direccion': direccion}
+        return {'nombre_empresa': config.nombre_empresa, 'ruc': config.ruc,
+                'direccion': config.direccion_empresa}
 
     prepago = models.BooleanField(default=False)
     intereses_previos = models.JSONField(default=dict, blank=True)

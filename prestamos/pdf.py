@@ -85,7 +85,7 @@ def _qr_imagen(texto, tam):
 
 
 def pdf_comprobante(pago, url_verificacion=''):
-    """Ticket de 80 mm de ancho."""
+    """Constancia interna de cobranza en formato térmico de 80 mm."""
     emisor = pago.emisor
     p = pago.prestamo
     ancho = 80 * mm
@@ -94,19 +94,23 @@ def pdf_comprobante(pago, url_verificacion=''):
     el = [
         Paragraph(f'<b>{escape(emisor["nombre_empresa"])}</b>', chico_c),
         Paragraph(f'RUC {escape(emisor["ruc"])}', chico_c),
-        Paragraph(f'Cobro en {escape(pago.agencia.nombre)} · {escape(pago.agencia.direccion)}', chico_c),
-        Paragraph(f'Sede del préstamo: {escape(pago.prestamo.agencia.nombre)}', chico_c),
+        Paragraph(escape(emisor.get('direccion', '')), chico_c),
+        Paragraph(f'Punto de cobranza: {escape(pago.agencia.nombre)} · {escape(pago.agencia.direccion)}', chico_c),
         Spacer(1, 2 * mm),
-        Paragraph(f'<b>CONSTANCIA DE COBRANZA</b><br/>{escape(pago.numero_comprobante)}', chico_c),
+        Paragraph(f'<b>RECIBO DE PAGO DE PRÉSTAMO</b><br/>N.º interno {escape(pago.numero_comprobante)}', chico_c),
+        Paragraph('Documento interno · No es una boleta ni factura electrónica de SUNAT', chico_c),
         Spacer(1, 2 * mm),
     ]
     if pago.anulado:
         el.append(Paragraph('<b>*** COMPROBANTE ANULADO ***</b>', chico_c))
         el.append(Spacer(1, 2 * mm))
     el += [
-        Paragraph(f'Fecha: {_fecha(pago.fecha)} &nbsp; Registro: {pago.fecha_hora_registro:%d/%m/%Y %H:%M}', chico),
+        Paragraph(f'Emisión: {_fecha(pago.fecha)} {pago.fecha_hora_registro:%H:%M:%S}', chico),
         Paragraph(f'Cliente: {escape(p.cliente.nombre_completo)}', chico),
-        Paragraph(f'{p.cliente.tipo_documento}: {escape(p.cliente.documento)} &nbsp; Préstamo: {escape(p.codigo)}', chico),
+        Paragraph(f'{p.cliente.tipo_documento}: {escape(p.cliente.documento)}', chico),
+        Paragraph(f'Dirección: {escape(p.cliente.direccion)}', chico),
+        Paragraph(f'Préstamo: {escape(p.codigo)} · Agencia: {escape(p.agencia.nombre)}', chico),
+        Paragraph('Concepto: Abono a préstamo', chico),
         Spacer(1, 2 * mm),
     ]
     filas = [['Cuota', 'Mora', 'Interés', 'Capital', 'Total']]
@@ -120,16 +124,16 @@ def pdf_comprobante(pago, url_verificacion=''):
     etiqueta_total = ('Importe aplicado al préstamo'
                       if pago.medio == 'EFECTIVO' or pago.importe_real_demo else 'Total recibido')
     lineas = [f'<b>{etiqueta_total}: {_soles(pago.monto)}</b>',
-              f'Importe aplicado en letras: {escape(soles_en_letras(pago.monto))}',
+              f'Son: {escape(soles_en_letras(pago.monto))}',
               f'Medio de pago: {pago.get_medio_display()}']
     if pago.prepago:
         lineas.append(f'Prepago · Interés descontado: {_soles(pago.ahorro_interes)}')
     if pago.medio == 'EFECTIVO':
-        lineas += [f'Efectivo ingresado a caja: {_soles(pago.efectivo_neto)}',
-                   f'Efectivo ingresado en letras: {escape(soles_en_letras(pago.efectivo_neto))}']
+        lineas += [f'Efectivo recibido: {_soles(pago.efectivo_neto)}']
         if pago.redondeo_efectivo > 0:
             lineas.append(f'Redondeo a favor del cliente: {_soles(pago.redondeo_efectivo)}')
-        lineas += [f'Entregó: {_soles(pago.monto_recibido or 0)}', f'Vuelto: {_soles(pago.vuelto or 0)}']
+        if pago.monto_recibido is not None:
+            lineas += [f'Entregó: {_soles(pago.monto_recibido)}', f'Vuelto: {_soles(pago.vuelto or 0)}']
     else:
         if pago.banco:
             lineas.append(f'Banco: {escape(pago.banco)}')
@@ -145,7 +149,7 @@ def pdf_comprobante(pago, url_verificacion=''):
     el.append(Spacer(1, 2 * mm))
     if url_verificacion:
         el.append(_qr_imagen(url_verificacion, 32 * mm))
-        el.append(Paragraph('QR para verificar esta constancia en el sistema.', chico_c))
+        el.append(Paragraph('QR de verificación interna. No es el QR tributario de SUNAT.', chico_c))
     el.append(Paragraph('Esta constancia no reemplaza el comprobante tributario que corresponda.', chico_c))
     alto = (134 + 6 * len(filas)) * mm
     return _construir(el, pagesize=(ancho, alto), margen=4 * mm)

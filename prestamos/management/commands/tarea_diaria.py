@@ -10,7 +10,7 @@ from prestamos.models import Agencia, Cliente, Cuota, DetallePago, Notificacion,
 
 
 class Command(BaseCommand):
-    help = 'Tarea diaria: clasificación judicial automática al cumplir 367 días de mora, avisos y respaldo opcional.'
+    help = 'Tarea diaria: clasificación judicial automática al cumplir 365 días de mora, avisos y respaldo opcional.'
 
     def add_arguments(self, parser):
         parser.add_argument('--backup-dir', type=str, default='',
