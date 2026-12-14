@@ -6,6 +6,7 @@ import shutil
 import ssl
 import subprocess
 from pathlib import Path
+from urllib.parse import urlsplit
 from wsgiref.simple_server import make_server, WSGIRequestHandler
 
 from django.conf import settings
@@ -17,16 +18,31 @@ class Silencioso(WSGIRequestHandler):
         pass
 
 class Command(BaseCommand):
-    help = 'Genera el archivo de vinculación y recibe avisos en la red privada de la demo.'
+    help = 'Genera la vinculación Android para el puente local o un receptor HTTPS público.'
 
     def add_arguments(self, parser):
-        parser.add_argument('--ip', required=True)
+        parser.add_argument('--ip', help='IPv4 privada de esta PC para la vinculación local.')
+        parser.add_argument('--url', help='URL HTTPS pública del receptor, por ejemplo Render.')
         parser.add_argument('--puerto', type=int, default=8443)
         parser.add_argument('--preparar', action='store_true')
 
     def handle(self, *args, **op):
-        if not getattr(settings, 'YAPE_DEMO', False):
-            raise CommandError('Utilice --settings=config.demo')
+        from prestamos.yape import puente_habilitado
+        if not puente_habilitado():
+            raise CommandError('Configure un token de vinculación válido para generar el archivo.')
+        if op['url']:
+            if op['ip']:
+                raise CommandError('Use --url o --ip, no ambos.')
+            parsed = urlsplit(op['url'])
+            if (parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password
+                    or parsed.path != '/android/yape/avisos/' or parsed.query or parsed.fragment):
+                raise CommandError('La URL debe ser HTTPS y terminar en /android/yape/avisos/.')
+            archivo = settings.DEMO_DIR/'vincular-android.json'
+            archivo.write_text(json.dumps({'url': op['url'], 'token': settings.YAPE_BRIDGE_TOKEN}), encoding='utf-8')
+            self.stdout.write(f'Importe desde Android el archivo privado {archivo}.')
+            return
+        if not op['ip']:
+            raise CommandError('Indique --ip para puente local o --url para Render.')
         ip = ipaddress.IPv4Address(op['ip'])
         if not ip.is_private or ip.is_unspecified or ip.is_multicast:
             raise CommandError('Indique la IPv4 de la PC en su Wi-Fi privado.')

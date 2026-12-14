@@ -101,7 +101,7 @@
       </div>
 
       <div data-medio="YAPE" class="panel-medio">
-        <details class="mb-3" {% if not yape_demo %}open{% endif %}>
+        <details class="mb-3" {% if not yape_bridge_enabled %}open{% endif %}>
           <summary class="fw-semibold border rounded-3 px-3 py-2" style="color:#742384"><i class="bi bi-qr-code me-2"></i>Ver QR e importe a transferir</summary>
         <div class="yape-box mt-2 shadow-sm">
           <div class="row align-items-center g-3">
@@ -137,7 +137,7 @@
           </div>
         </div>
         </details>
-        {% if yape_demo %}{% include "prestamos/yape_demo.html" %}{% endif %}
+        {% if yape_bridge_enabled %}{% include "prestamos/yape_demo.html" %}{% endif %}
       </div>
 
       <div data-medio="TRANSFERENCIA" class="panel-medio">
@@ -195,7 +195,7 @@
   const inpCaptura = document.getElementById('id_captura');
 
   function mostrar(limpiarOcultos = false) {
-    {% if yape_demo %}
+    {% if yape_un_sol %}
     document.getElementById('etiqueta-monto').textContent = medio.value === 'YAPE'
       ? 'Importe a aplicar al préstamo (S/)' : '{{ form.monto.label|escapejs }}';
     {% endif %}
@@ -218,8 +218,10 @@
   function actualizarConfirmacion() {
     const m = (parseFloat(monto.value) || 0).toFixed(2);
     const medTxt = medio.options[medio.selectedIndex]?.text || medio.value;
-    if (yapeMontoLive) yapeMontoLive.textContent = {% if yape_demo %}'1.00'{% else %}m{% endif %};
-    {% if yape_demo %}
+    if (yapeMontoLive) yapeMontoLive.textContent = {% if yape_un_sol %}'1.00'{% else %}m{% endif %};
+    const importeRealYape = document.getElementById('yape-real-monto');
+    if (importeRealYape) importeRealYape.textContent = {% if yape_un_sol %}'1.00'{% else %}m{% endif %};
+    {% if yape_un_sol %}
     if (medio.value === 'YAPE') {
       formPago.dataset.confirm = `¿Aplicar <b>S/ ${m}</b> al préstamo y emitir la constancia?<br>Importe recibido por Yape <b>S/ 1.00</b>`;
       return;

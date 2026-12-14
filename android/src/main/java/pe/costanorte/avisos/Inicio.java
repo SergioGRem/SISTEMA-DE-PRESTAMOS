@@ -18,10 +18,10 @@ public class Inicio extends Activity {
         panel.setPadding(36, 48, 36, 24);
         setContentView(panel);
         TextView ayuda = new TextView(this);
-        ayuda.setText("Con tu permiso, esta app detecta avisos de ingresos de S/ 1 de Yape. Envía a tu computadora vinculada el nombre, la hora y el número de operación si aparece en el aviso. El cajero revisa y confirma el movimiento.");
+        ayuda.setText("Con tu permiso, esta app detecta avisos de ingresos de S/ 1 de Yape. Envía al sistema vinculado el nombre, la hora y el número de operación si aparece en el aviso. El cajero revisa y confirma el movimiento.");
         panel.addView(ayuda);
         Button importar = new Button(this);
-        importar.setText("1. Importar vinculación de la PC");
+        importar.setText("1. Importar vinculación del sistema");
         importar.setOnClickListener(v -> startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"), 1));
         panel.addView(importar);
@@ -36,6 +36,7 @@ public class Inicio extends Activity {
         parar.setOnClickListener(v -> {
             getSharedPreferences("puente", MODE_PRIVATE).edit().clear().commit();
             getSharedPreferences("pendientes", MODE_PRIVATE).edit().clear().commit();
+            getSharedPreferences("estadisticas", MODE_PRIVATE).edit().clear().commit();
             actualizar();
         });
         panel.addView(parar);
@@ -43,9 +44,13 @@ public class Inicio extends Activity {
     private void actualizar() {
         boolean permiso = getSystemService(android.app.NotificationManager.class)
             .isNotificationListenerAccessGranted(new android.content.ComponentName(this, Receptor.class));
-        estado.setText((getSharedPreferences("puente",MODE_PRIVATE).contains("config") ? "PC vinculada" : "Falta vincular la PC")
-            + (permiso ? " · Permiso activo" : " · Falta permiso") + "\nPendientes de envío: "
-            + getSharedPreferences("pendientes",MODE_PRIVATE).getAll().size());
+        android.content.SharedPreferences stats=getSharedPreferences("estadisticas",MODE_PRIVATE);
+        estado.setText((getSharedPreferences("puente",MODE_PRIVATE).contains("config") ? "Sistema vinculado" : "Falta vincular el sistema")
+            + (permiso ? " · Permiso activo" : " · Falta permiso")
+            + "\nAvisos Yape vistos: " + stats.getInt("vistas",0)
+            + " · Reconocidos: " + stats.getInt("reconocidas",0)
+            + " · No reconocidos: " + stats.getInt("no_reconocidas",0)
+            + "\nPendientes de envío: " + getSharedPreferences("pendientes",MODE_PRIVATE).getAll().size());
     }
     @Override public void onResume(){ super.onResume(); actualizar(); }
     @Override public void onActivityResult(int req,int result,Intent data){

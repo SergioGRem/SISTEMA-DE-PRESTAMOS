@@ -556,8 +556,10 @@ def pago_nuevo(request, pk):
         else:
             messages.success(request, f'Pago registrado. Comprobante {pago.numero_comprobante}.')
             return redirect('comprobante', pago.pk)
+    from .yape import cobro_yape_un_sol, puente_habilitado
     return render(request, 'prestamos/pago_form.html', {
         'p': p, 'ec': ec, 'form': form, 'yape_demo': getattr(settings, 'YAPE_DEMO', False),
+        'yape_bridge_enabled': puente_habilitado(), 'yape_un_sol': cobro_yape_un_sol(),
         'liquidacion': finanzas.liquidacion(ec),
     })
 

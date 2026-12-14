@@ -161,6 +161,13 @@ USE_I18N = True
 
 USE_TZ = True
 
+# Recepción opcional de avisos de Yape desde Android en instalaciones públicas.
+# Se configura por variables del servicio y se mantiene separado del modo académico.
+YAPE_ANDROID_BRIDGE_ENABLED = os.environ.get('YAPE_ANDROID_BRIDGE_ENABLED', '0').strip() == '1'
+YAPE_COBRO_UN_SOL = os.environ.get('YAPE_COBRO_UN_SOL', '0').strip() == '1'
+YAPE_BRIDGE_TOKEN = os.environ.get('YAPE_BRIDGE_TOKEN', '').strip()
+YAPE_AGENCIA = os.environ.get('YAPE_AGENCIA', 'TRU').strip().upper()
+
 
 # Static files (CSS, JavaScript, Images)
 # https://docs.djangoproject.com/en/5.2/howto/static-files/

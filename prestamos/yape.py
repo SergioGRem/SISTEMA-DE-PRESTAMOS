@@ -13,10 +13,27 @@ from django.views.decorators.http import require_GET, require_POST
 
 from .models import Agencia, AvisoYape
 
+def puente_habilitado():
+    """El receptor público solo se activa con token fuerte; demo conserva su flujo local."""
+    if getattr(settings, 'YAPE_DEMO', False):
+        return True
+    token = getattr(settings, 'YAPE_BRIDGE_TOKEN', '')
+    return (getattr(settings, 'YAPE_ANDROID_BRIDGE_ENABLED', False)
+            and getattr(settings, 'YAPE_COBRO_UN_SOL', False)
+            and isinstance(token, str) and len(token) >= 32
+            and bool(getattr(settings, 'YAPE_AGENCIA', '')))
+
+
+def cobro_yape_un_sol():
+    """Modo académico: registrar S/ 1 recibido y aplicar el importe acordado al préstamo."""
+    return (getattr(settings, 'YAPE_DEMO', False)
+            or getattr(settings, 'YAPE_COBRO_UN_SOL', False))
+
+
 @csrf_exempt
 @require_POST
 def recibir(request):
-    if not getattr(settings, 'YAPE_DEMO', False):
+    if not puente_habilitado():
         return JsonResponse({}, status=404)
     clave = getattr(settings, 'YAPE_BRIDGE_TOKEN', '')
     if not clave or not secrets.compare_digest(request.headers.get('Authorization', '').encode(), ('Bearer ' + clave).encode()):
@@ -48,7 +65,7 @@ def recibir(request):
 @login_required
 @require_GET
 def pendientes(request):
-    if not getattr(settings, 'YAPE_DEMO', False):
+    if not puente_habilitado():
         return JsonResponse({}, status=404)
     avisos = AvisoYape.objects.filter(pago__isnull=True, instante__gte=timezone.now()-timedelta(hours=24),
                                       agencia__codigo=settings.YAPE_AGENCIA)

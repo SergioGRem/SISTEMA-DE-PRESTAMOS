@@ -16,8 +16,10 @@ def clave_local(nombre):
 
 YAPE_DEMO = True
 SECRET_KEY = clave_local('django.key')
-YAPE_BRIDGE_TOKEN = clave_local('android.key')
+YAPE_BRIDGE_TOKEN = os.environ.get('YAPE_BRIDGE_TOKEN', '').strip() or clave_local('android.key')
 YAPE_AGENCIA = os.environ.get('YAPE_AGENCIA', 'TRU')
+YAPE_ANDROID_BRIDGE_ENABLED = True
+YAPE_COBRO_UN_SOL = True
 DEBUG = True
 DATABASES = {'default': {'ENGINE': 'django.db.backends.sqlite3', 'NAME': DEMO_DIR / 'cartera.sqlite3',
                          'OPTIONS': {'transaction_mode': 'IMMEDIATE', 'timeout': 15}}}

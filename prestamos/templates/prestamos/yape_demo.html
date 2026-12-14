@@ -14,7 +14,7 @@
           <div id="pagador-yape" class="fs-4 fw-bold text-dark"></div>
           <div id="hora-yape" class="small"></div>
         </div>
-        <strong class="fs-2 text-nowrap">S/ 1.00</strong>
+        <strong class="fs-2 text-nowrap">S/ <span id="yape-real-monto">{% if yape_un_sol %}1.00{% else %}{{ form.monto.value|default:ec.a_pagar_hoy|default:'0.00' }}{% endif %}</span></strong>
       </div>
     </div>
   </div>

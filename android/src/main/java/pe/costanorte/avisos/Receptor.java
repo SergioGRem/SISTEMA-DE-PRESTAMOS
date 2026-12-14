@@ -18,8 +18,14 @@ import org.json.JSONObject;
 
 public class Receptor extends NotificationListenerService {
     private static final String YAPE = "com.bcp.innovacxion.yapeapp";
-    private static final Pattern INGRESO = Pattern.compile("(?iu)([\\p{L}][\\p{L} *.’'-]{1,79}?)\\s+te\\s+(?:ha\\s+)?(?:yape[oó]|envi[oó]|envió|ha enviado)(?:\\s+un\\s+(?:pago|yapeo))?(?:\\s+(?:de|por))?\\s+S/\\.?\\s*(\\d+(?:[.,]\\d{1,2})?)(?![.,]\\d|\\d)");
+    private static final Pattern INGRESO = Pattern.compile("(?iu)([\\p{L}][\\p{L} *.’'-]{1,79}?)\\s+te\\s+(?:ha\\s+)?(?:yape[oó]|yapead[oa]|envi[oó]|envió|ha enviado|deposit[oó]|transfiri[oó])(?:\\s+un\\s+(?:pago|yapeo))?(?:\\s+(?:de|por))?\\s+S/\\.?\\s*(\\d+(?:[.,]\\d{1,2})?)(?![.,]\\d|\\d)");
+    private static final Pattern MONTO = Pattern.compile("(?iu)S/\\.?\\s*(\\d+(?:[.,]\\d{1,2})?)(?![.,]\\d|\\d)");
+    private static final Pattern INGRESO_ALTERNATIVO = Pattern.compile("(?iu)\\b(?:recibiste|recibido|pago recibido|transferencia recibida|te\\s+(?:ha\\s+)?(?:yapead[oa]|yape[oó]|envi[oó]|envió|deposit[oó]|transfiri[oó]))\\b");
     private ScheduledExecutorService cola;
+    private void contar(String clave) {
+        SharedPreferences p=getSharedPreferences("estadisticas",0);
+        p.edit().putInt(clave,p.getInt(clave,0)+1).apply();
+    }
     @Override public void onCreate(){
         super.onCreate();
         cola=Executors.newSingleThreadScheduledExecutor();
@@ -27,24 +33,41 @@ public class Receptor extends NotificationListenerService {
     }
     @Override public void onDestroy(){cola.shutdownNow(); super.onDestroy();}
     @Override public void onNotificationPosted(StatusBarNotification sbn){
-        if(!YAPE.equals(sbn.getPackageName()) || !getSharedPreferences("puente",0).contains("config")) return;
+        if(!YAPE.equals(sbn.getPackageName())) return;
+        contar("vistas");
         Notification n=sbn.getNotification();
         if((n.flags & Notification.FLAG_GROUP_SUMMARY)!=0) return;
-        String titulo=String.valueOf(n.extras.getCharSequence(Notification.EXTRA_TITLE,""));
-        String cuerpo=String.valueOf(n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT,
-                n.extras.getCharSequence(Notification.EXTRA_TEXT,"")));
-        Matcher match=INGRESO.matcher(cuerpo);
-        if(!match.find()){match=INGRESO.matcher(titulo+" "+cuerpo); if(!match.find()) return;}
+        StringBuilder texto=new StringBuilder();
+        CharSequence[] campos={n.extras.getCharSequence(Notification.EXTRA_TITLE),
+            n.extras.getCharSequence(Notification.EXTRA_TEXT), n.extras.getCharSequence(Notification.EXTRA_BIG_TEXT),
+            n.extras.getCharSequence(Notification.EXTRA_SUB_TEXT), n.extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT),
+            n.extras.getCharSequence(Notification.EXTRA_INFO_TEXT)};
+        for(CharSequence campo:campos) if(campo!=null) texto.append(campo).append('\n');
+        CharSequence[] lineas=n.extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES);
+        if(lineas!=null) for(CharSequence linea:lineas) if(linea!=null) texto.append(linea).append('\n');
+        Matcher match=INGRESO.matcher(texto);
+        boolean tieneNombre=match.find();
+        if(!tieneNombre) {
+            Matcher ingreso=INGRESO_ALTERNATIVO.matcher(texto);
+            Matcher importe=MONTO.matcher(texto);
+            if(!ingreso.find() || !importe.find()) { contar("no_reconocidas"); return; }
+            match=importe;
+        }
         try {
-            if(new java.math.BigDecimal(match.group(2).replace(',','.')).compareTo(java.math.BigDecimal.ONE)!=0) return;
-            String nombre=match.group(1).trim();
+            String importe=tieneNombre ? match.group(2) : match.group(1);
+            if(new java.math.BigDecimal(importe.replace(',','.')).compareTo(java.math.BigDecimal.ONE)!=0) {
+                contar("otro_importe"); return;
+            }
+            if(!getSharedPreferences("puente",0).contains("config")) return;
+            String nombre=tieneNombre ? match.group(1).trim() : "Pagador por verificar";
             long hora=n.when>0 ? n.when : sbn.getPostTime();
             String evento=huella(sbn.getKey()+"|"+hora+"|"+nombre);
             JSONObject aviso=new JSONObject().put("evento",evento).put("instante",hora)
                 .put("centimos",100).put("pagador",nombre);
-            String operacion=Operacion.extraer(titulo+"\n"+cuerpo);
+            String operacion=Operacion.extraer(texto.toString());
             if(!operacion.isEmpty()) aviso.put("numero_operacion",operacion);
             getSharedPreferences("pendientes",0).edit().putString(evento,aviso.toString()).apply();
+            contar("reconocidas");
             cola.execute(this::enviarPendientes);
         }catch(Exception ignored){ /* Un aviso no reconocido nunca crea un cobro. */ }
     }
@@ -58,7 +81,7 @@ public class Receptor extends NotificationListenerService {
         URL u=new URL(cfg.getString("url"));
         if(!"https".equals(u.getProtocol()) || u.getUserInfo()!=null || !"/android/yape/avisos/".equals(u.getPath())
            || cfg.getString("token").length()<32) throw new IOException();
-        contexto(cfg);
+        if(!cfg.optString("certificado","").isEmpty()) contexto(cfg);
     }
     private static SSLContext contexto(JSONObject cfg) throws Exception {
         KeyStore store=KeyStore.getInstance(KeyStore.getDefaultType());
@@ -82,7 +105,8 @@ public class Receptor extends NotificationListenerService {
                     pendientes.edit().remove(dato.getKey()).apply(); continue;
                 }
                 con=(HttpsURLConnection)new URL(cfg.getString("url")).openConnection();
-                con.setSSLSocketFactory(contexto(cfg).getSocketFactory());
+                if(!cfg.optString("certificado","").isEmpty())
+                    con.setSSLSocketFactory(contexto(cfg).getSocketFactory());
                 con.setInstanceFollowRedirects(false);
                 con.setConnectTimeout(4000); con.setReadTimeout(5000);
                 con.setRequestMethod("POST"); con.setDoOutput(true);

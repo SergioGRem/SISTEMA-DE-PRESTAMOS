@@ -22,7 +22,7 @@ $jar = Join-Path $work 'codigo.jar'
 Checked "$javaDir/bin/jar.exe" @('cf',$jar,'-C',$classes,'.')
 Checked "$bt/d8.bat" @('--min-api','26','--lib',$platform,'--output',$dex,$jar)
 $apk = Join-Path $work 'app.apk'
-Checked "$bt/aapt2.exe" @('link','--manifest',(Join-Path $PSScriptRoot 'src/main/AndroidManifest.xml'),'-I',$platform,'--min-sdk-version','26','--target-sdk-version','35','--version-code','3','--version-name','1.2','-o',$apk)
+Checked "$bt/aapt2.exe" @('link','--manifest',(Join-Path $PSScriptRoot 'src/main/AndroidManifest.xml'),'-I',$platform,'--min-sdk-version','26','--target-sdk-version','35','--version-code','4','--version-name','1.3','-o',$apk)
 Push-Location $dex
 try { Checked "$bt/aapt.exe" @('add',$apk,'classes.dex') } finally {Pop-Location}
 $aligned = Join-Path $work 'alineado.apk'

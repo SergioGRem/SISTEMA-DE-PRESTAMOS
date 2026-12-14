@@ -599,6 +599,8 @@ def registrar_pago(prestamo, monto, medio, usuario, monto_recibido=None,
     config = Configuracion.obtener()
     fecha = hoy(config)
     ahora = timezone.now()
+    from .yape import cobro_yape_un_sol, puente_habilitado
+    yape_un_sol = medio == Pago.YAPE and cobro_yape_un_sol()
     reciente = prestamo.pagos.filter(
         anulado=False, usuario=usuario, monto=monto, medio=medio,
         fecha_hora_registro__gte=ahora - timedelta(seconds=5),
@@ -633,7 +635,7 @@ def registrar_pago(prestamo, monto, medio, usuario, monto_recibido=None,
         if not (config.yape_numero and config.yape_titular):
             raise ValidationError('La empresa aún no ha configurado su cuenta oficial de Yape.')
         numero_operacion = validar_operacion_yape(numero_operacion)
-        if demo:
+        if puente_habilitado():
             if not config.yape_qr:
                 raise ValidationError('Cargue el QR real del titular antes de cobrar.')
             agencia_caja = usuario.agencia_id or prestamo.agencia_id
@@ -675,7 +677,7 @@ def registrar_pago(prestamo, monto, medio, usuario, monto_recibido=None,
     pago = Pago.objects.create(
         numero_comprobante=f'{agencia.codigo}-{agencia.ultimo_comprobante:08d}',
         prestamo=prestamo, agencia=agencia, usuario=usuario, fecha=fecha, monto=monto, jornada=jornada,
-        medio=medio, importe_real_demo=Decimal("1.00") if demo else None,
+        medio=medio, importe_real_demo=Decimal("1.00") if yape_un_sol else None,
         prepago=prepago, ahorro_interes=ahorro,
         monto_recibido=monto_recibido, vuelto=vuelto,
         numero_operacion=numero_operacion, banco=banco, captura=captura,

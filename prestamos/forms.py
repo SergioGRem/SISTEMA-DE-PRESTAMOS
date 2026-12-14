@@ -344,7 +344,8 @@ class PagoForm(BootstrapMixin, forms.Form):
                         f'El vuelto (S/ {rec - monto:,.2f}) supera la mayor denominación en efectivo (S/ {MAX_VUELTO_EFECTIVO}). Verifique el monto digitado.',
                     )
         elif medio == Pago.YAPE:
-            if getattr(settings, 'YAPE_DEMO', False) and (
+            from .yape import puente_habilitado
+            if puente_habilitado() and (
                     not data.get('aviso_android') or self.data.get('verificado_yape') != 'si'):
                 self.add_error('aviso_android', 'Debe recibir y verificar el aviso de Yape antes de confirmar.')
             if not (self.config.yape_numero and self.config.yape_titular):
