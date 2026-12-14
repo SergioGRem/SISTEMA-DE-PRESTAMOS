@@ -1,5 +1,6 @@
 """Generación de PDFs: contrato, cronograma y comprobante de pago."""
 import io
+from decimal import Decimal
 from zoneinfo import ZoneInfo
 from xml.sax.saxutils import escape
 
