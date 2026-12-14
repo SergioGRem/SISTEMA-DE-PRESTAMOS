@@ -290,6 +290,35 @@ class SistemaPrestamosTests(TestCase):
         self.assertEqual(efectivo(caja), 500)
         self.assertFalse(otro.cuotas.exists())
 
+    def test_desembolso_pruebas_respeta_fecha_elegida_y_no_toca_caja_real(self):
+        from django.utils import timezone
+        from .models import Cuota, JornadaCaja, MovimientoCaja
+        from .pdf import pdf_contrato
+        from .operaciones import efectivo
+
+        self.admin.firma.save('empresa.png', ContentFile(_png_bytes()), save=True)
+        fecha_elegida = date(2026, 11, 8)
+        caja_real = JornadaCaja.objects.create(
+            agencia=self.tru, fecha=timezone.localdate(), responsable=self.cajero_tru,
+            inicial=Decimal('2000.00'), origen='Fondo inicial real',
+        )
+        cliente = self._cliente('81000091')
+        p = sv.crear_prestamo(
+            cliente, Decimal('1500'), 2, self.cajero_tru, True, fecha_elegida,
+            requiere_ejemplar=True,
+        )
+        ejemplar = pdf_contrato(p)
+        sv.firmar_prestamo(p, self.gerente_tru, ejemplar)
+
+        sv.desembolsar(p, self.cajero_tru)
+
+        p.refresh_from_db()
+        primera_cuota = Cuota.objects.get(prestamo=p, numero=1)
+        self.assertEqual(p.fecha_prestamo, fecha_elegida)
+        self.assertEqual(primera_cuota.fecha_vencimiento, fecha_elegida + timedelta(days=30))
+        self.assertFalse(MovimientoCaja.objects.filter(jornada=caja_real).exists())
+        self.assertEqual(efectivo(caja_real), Decimal('2000.00'))
+
     def test_fondo_cajero_denominaciones_y_pago_sin_caja(self):
         from .models import JornadaCaja, Remesa
         p = self._prestamo_activo('81000007', '1500', 2, sv.hoy())

@@ -539,9 +539,10 @@ def desembolsar(prestamo, usuario):
     from .mutuo import validar_ejemplar
     validar_ejemplar(p, bytes(p.ejemplar_firmado))
     ag = Agencia.objects.select_for_update().get(pk=p.agencia_id)
-    fecha = hoy()
+    config = Configuracion.obtener()
+    fecha = (p.fecha_solicitada if config.modo_pruebas and p.fecha_solicitada else hoy(config))
     j = caja_abierta(ag, fecha, usuario)
-    modo_pruebas = Configuracion.obtener().modo_pruebas
+    modo_pruebas = config.modo_pruebas
     if j and not modo_pruebas and p.monto > efectivo(j):
         raise ValidationError('Efectivo insuficiente. Solicite una reposición al gerente.')
     if j:
