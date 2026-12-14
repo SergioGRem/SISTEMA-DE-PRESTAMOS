@@ -24,7 +24,7 @@ from .validadores import (BANCOS_VALIDOS, MAX_VUELTO_EFECTIVO, validar_operacion
 CENT = Decimal('0.01')
 CERO = Decimal('0.00')
 DECIMA = Decimal('0.10')
-DIAS_MORA_PARA_JUDICIAL_AUTOMATICO = 365
+DIAS_MORA_PARA_JUDICIAL_AUTOMATICO = 367
 REGLA_MORA_COMPUESTA = (
     'Regla complementaria de mora: para este préstamo, la mora se calcula al '
     '{tasa}% diario sobre el saldo vencido de cada cuota más la mora acumulada y pendiente '
