@@ -528,8 +528,6 @@ def corregir_ejemplar(prestamo, usuario, archivo):
 def desembolsar(prestamo, usuario):
     from .models import MovimientoCaja
     from .operaciones import efectivo
-    if not getattr(settings, 'YAPE_DEMO', False):
-        raise ValidationError('El desembolso en efectivo no está habilitado en este entorno.')
     p = Prestamo.objects.select_for_update().get(pk=prestamo.pk)
     if p.estado != Prestamo.PENDIENTE or not p.fecha_firma or not p.ejemplar_firmado:
         raise ValidationError('El préstamo debe estar firmado y pendiente de desembolso.')

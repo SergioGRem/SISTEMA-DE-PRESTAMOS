@@ -130,9 +130,6 @@
 {% if observado %}
 <div class="alert alert-warning"><strong>Adjunto observado.</strong> No se pudo verificar que el archivo corresponda a este contrato. La copia disponible no acredita la firma del cliente. Gerencia debe adjuntar el ejemplar correcto.{% if p.estado == 'PENDIENTE' %} El desembolso queda pendiente hasta la corrección.{% endif %}</div>
 {% endif %}
-{% if desembolso_no_habilitado %}
-<div class="alert alert-danger"><strong>Desembolso no habilitado.</strong> El contrato firmado está listo, pero este entorno no permite registrar entregas de efectivo.</div>
-{% endif %}
 {% if revision_empresa %}
 <section class="card border-warning p-3 mb-3">
   <h5>Actualización de la solicitud</h5>
