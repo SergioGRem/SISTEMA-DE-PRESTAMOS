@@ -81,9 +81,25 @@ def emitir(u, datos):
     else:
         if not origen or destino or not cajero or cajero.agencia_id != origen.pk or cajero.pk == u.pk:
             raise ValidationError('El gerente debe seleccionar un cajero activo de su sede.')
-        if (JornadaCaja.objects.filter(agencia=origen).filter(Q(fecha=fecha) | Q(aprobado__isnull=True)).exists()
-                or Remesa.objects.filter(origen=origen, tipo='CAJA', estado='PENDIENTE').exists()):
-            raise ValidationError('Ya hay una entrega pendiente, una caja sin cerrar o una jornada de hoy.')
+        if Remesa.objects.filter(origen=origen, tipo='CAJA', estado='PENDIENTE').exists():
+            raise ValidationError('Hay una entrega de fondos pendiente de recepción por el cajero.')
+        jornada_hoy = JornadaCaja.objects.filter(agencia=origen, fecha=fecha).first()
+        if jornada_hoy:
+            if jornada_hoy.contado is None:
+                raise ValidationError(
+                    'La caja de hoy ya está abierta. Para agregar efectivo, registre una entrada en Caja diaria.'
+                )
+            raise ValidationError(
+                'La caja de hoy ya fue rendida. No se puede abrir una segunda jornada en la misma sede y fecha.'
+            )
+        jornada_pendiente = JornadaCaja.objects.filter(
+            agencia=origen, aprobado__isnull=True
+        ).order_by('-fecha').first()
+        if jornada_pendiente:
+            raise ValidationError(
+                f'La caja del {jornada_pendiente.fecha:%d/%m/%Y} sigue sin cerrar o aprobar. '
+                'Complete su rendición antes de abrir otra.'
+            )
     if tipo != 'CAPITAL' and d['monto'] > saldo(origen):
         raise ValidationError('El importe supera el efectivo disponible en origen.')
     d['referencia'] = d['referencia'].upper()
