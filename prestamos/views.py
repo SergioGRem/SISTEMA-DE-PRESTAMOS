@@ -355,6 +355,10 @@ def prestamo_detalle(request, pk):
         'puede_entregar': (not observado and p.estado == Prestamo.PENDIENTE and p.fecha_firma
                            and p.ejemplar_firmado and u.rol == Usuario.CAJERO
                            and u.agencia_id == p.agencia_id and getattr(settings, 'YAPE_DEMO', False)),
+        'desembolso_no_habilitado': (not observado and p.estado == Prestamo.PENDIENTE and p.fecha_firma
+                                     and p.ejemplar_firmado and u.rol == Usuario.CAJERO
+                                     and u.agencia_id == p.agencia_id
+                                     and not getattr(settings, 'YAPE_DEMO', False)),
         'puede_rechazar': p.estado == Prestamo.PENDIENTE and (es_gerente_agencia or u.es_admin),
         'puede_judicial': ec is not None and (es_gerente_agencia or u.es_admin)
         and sv.puede_enviar_judicial(ec),

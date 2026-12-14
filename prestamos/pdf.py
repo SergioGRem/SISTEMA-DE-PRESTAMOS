@@ -10,7 +10,7 @@ from reportlab.lib.enums import TA_CENTER
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle, getSampleStyleSheet
 from reportlab.lib.units import mm
-from reportlab.platypus import (Image, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle)
+from reportlab.platypus import (Image, KeepTogether, Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle)
 
 from .models import Configuracion
 
@@ -144,32 +144,74 @@ def pdf_comprobante(pago, url_verificacion=''):
 
 
 def pdf_cierre_caja(fecha, agencia, resumen, por_cajero, pagos, emitido_por, jornada=None, firma_gerente=None):
-    """Reporte oficial de Arqueo / Cierre de Caja Diario en formato A4."""
+    """Arqueo diario con resumen financiero y firmas legibles para archivo e impresión."""
     config = Configuracion.obtener()
     nombre_sede = agencia.nombre if agencia else 'CONSOLIDADO TODAS LAS AGENCIAS'
-    el = _encabezado(config, f'ARQUEO / CIERRE DE CAJA DIARIO - {nombre_sede}')
-    el.append(Paragraph(f'Fecha de caja: <b>{_fecha(fecha)}</b> &nbsp; | &nbsp; Emitido por: <b>{escape(str(emitido_por))}</b>', CENTRO))
-    el.append(Spacer(1, 4 * mm))
+    el = _encabezado(config, 'ACTA DE ARQUEO Y CIERRE DE CAJA' if jornada else 'REPORTE DIARIO DE CAJA')
+    el.append(Paragraph(f'<b>{escape(nombre_sede)}</b> &nbsp; · &nbsp; {_fecha(fecha)}', CENTRO))
+    el.append(Paragraph(f'Emitido por {escape(str(emitido_por))}', CENTRO))
+    el.append(Spacer(1, 5 * mm))
 
     if jornada:
-        el.append(Paragraph('Acta de arqueo aprobada · '+str(jornada.pk), SUB))
-        el.append(_tabla([['Fondo inicial','Esperado','Contado','Diferencia'],
-                          [_soles(jornada.inicial),_soles(jornada.esperado),_soles(jornada.contado),_soles(jornada.diferencia)]],[43*mm]*4))
-        el.append(Paragraph('Origen del fondo: '+escape(jornada.origen),NORMAL))
+        verde = colors.HexColor('#176B48')
+        claro = colors.HexColor('#EAF5EF')
+        meta = Table([
+            [Paragraph('<b>ACTA Nº</b>', NORMAL), str(jornada.pk),
+             Paragraph('<b>ESTADO</b>', NORMAL), Paragraph('<font color="#176B48"><b>CIERRE APROBADO</b></font>', NORMAL)],
+            [Paragraph('<b>RESPONSABLE</b>', NORMAL), escape(str(jornada.responsable)),
+             Paragraph('<b>GERENCIA</b>', NORMAL), escape(str(jornada.gerente or '—'))],
+        ], colWidths=[31*mm, 59*mm, 28*mm, 62*mm])
+        meta.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, -1), colors.HexColor('#F4F7FA')),
+            ('BOX', (0, 0), (-1, -1), .7, colors.HexColor('#CFD8E3')),
+            ('INNERGRID', (0, 0), (-1, -1), .35, colors.HexColor('#D7DEE7')),
+            ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 7), ('RIGHTPADDING', (0, 0), (-1, -1), 7),
+            ('TOPPADDING', (0, 0), (-1, -1), 7), ('BOTTOMPADDING', (0, 0), (-1, -1), 7),
+        ]))
+        el.append(meta)
+        el.append(Spacer(1, 4 * mm))
+        el.append(Paragraph('CUADRE DE EFECTIVO', SUB))
+        cuadre = Table([
+            ['Fondo inicial', 'Esperado al cierre', 'Conteo físico', 'Diferencia'],
+            [_soles(jornada.inicial), _soles(jornada.esperado), _soles(jornada.contado), _soles(jornada.diferencia)],
+        ], colWidths=[45*mm]*4, rowHeights=[8*mm, 13*mm])
+        cuadre.setStyle(TableStyle([
+            ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#20334D')),
+            ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+            ('BACKGROUND', (0, 1), (-1, 1), claro),
+            ('TEXTCOLOR', (3, 1), (3, 1), verde if jornada.diferencia == 0 else colors.HexColor('#B42318')),
+            ('FONTNAME', (0, 1), (-1, 1), 'Helvetica-Bold'),
+            ('FONTSIZE', (0, 0), (-1, 0), 8), ('FONTSIZE', (0, 1), (-1, 1), 11),
+            ('ALIGN', (0, 0), (-1, -1), 'CENTER'), ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+            ('BOX', (0, 0), (-1, -1), .7, colors.HexColor('#CFD8E3')),
+            ('INNERGRID', (0, 0), (-1, -1), .35, colors.HexColor('#CFD8E3')),
+        ]))
+        el.append(cuadre)
+        el.append(Spacer(1, 3 * mm))
+        el.append(Paragraph('<b>Procedencia del fondo:</b> ' + escape(jornada.origen), NORMAL))
         if jornada.desglose:
-            el.append(Paragraph('Conteo · ' + ' / '.join(
-                f'{n} × S/ {v}' for v, n in jornada.desglose.items()), NORMAL))
+            filas_conteo = [['Denominación', 'Unidades', 'Subtotal']]
+            for valor, unidades in jornada.desglose.items():
+                filas_conteo.append([f'S/ {valor}', unidades, _soles(Decimal(valor) * unidades)])
+            el.append(Paragraph('Conteo por denominación', SUB))
+            el.append(_tabla(filas_conteo, [55*mm, 45*mm, 55*mm]))
         if jornada.observacion:
-            el.append(Paragraph('Observación · ' + escape(jornada.observacion), NORMAL))
-        for mov in jornada.movimientos.all():
-            el.append(Paragraph(escape(mov.motivo)+' · '+_soles(mov.monto), NORMAL))
+            el.append(Paragraph('<b>Observación:</b> ' + escape(jornada.observacion), NORMAL))
+        movimientos = list(jornada.movimientos.select_related('usuario').all())
+        if movimientos:
+            el.append(Paragraph('Movimientos de caja', SUB))
+            filas_mov = [['Movimiento', 'Registrado por', 'Importe']]
+            filas_mov.extend([[escape(m.motivo), escape(str(m.usuario)), _soles(m.monto)] for m in movimientos])
+            el.append(_tabla(filas_mov, [88*mm, 48*mm, 44*mm]))
+        el.append(Spacer(1, 3 * mm))
     if resumen['demo']:
-        el.append(Paragraph('Arqueo de caja · Importes aplicados a los préstamos', SUB))
+        el.append(Paragraph('Importes aplicados a préstamos', SUB))
         el.append(Paragraph(
             f"Yape real registrado por separado: {_soles(resumen['yape_real'])}. "
             f"De ese importe, {_soles(resumen['yape_real_anulado'])} corresponde a aplicaciones anuladas. "
             "La anulación del registro no acredita la devolución del dinero.", NORMAL))
-    el.append(Paragraph('Resumen por medio de pago (pagos vigentes)', SUB))
+    el.append(Paragraph('RESUMEN POR MEDIO DE PAGO', SUB))
     el.append(_tabla([
         ['Medio de pago', 'Operaciones', 'Monto recaudado'],
         ['Efectivo en ventanilla', resumen['n_efectivo'], _soles(resumen['efectivo'])],
@@ -178,7 +220,7 @@ def pdf_cierre_caja(fecha, agencia, resumen, por_cajero, pagos, emitido_por, jor
         ['TOTAL RECAUDADO', resumen['n_total'], _soles(resumen['total'])],
     ], [70 * mm, 40 * mm, 60 * mm]))
 
-    el.append(Paragraph('Recaudación por cajero', SUB))
+    el.append(Paragraph('RECAUDACIÓN POR CAJERO', SUB))
     filas_caj = [['Cajero / Usuario', 'Efectivo', 'Yape', 'Transferencia', 'Total']]
     for r in por_cajero:
         filas_caj.append([r['usuario'], _soles(r['efectivo']), _soles(r['yape']),
@@ -187,7 +229,7 @@ def pdf_cierre_caja(fecha, agencia, resumen, por_cajero, pagos, emitido_por, jor
         filas_caj.append(['Sin movimientos', '-', '-', '-', _soles(0)])
     el.append(_tabla(filas_caj, [60 * mm, 27 * mm, 27 * mm, 28 * mm, 28 * mm]))
 
-    el.append(Paragraph('Detalle de comprobantes del día', SUB))
+    el.append(Paragraph('DETALLE DE COMPROBANTES', SUB))
     filas_det = [['Comprobante', 'Préstamo', 'Cliente', 'Medio / Op.', 'Cajero', 'Estado', 'Monto']]
     for pg in pagos:
         op = pg.get_medio_display() + (f' ({pg.numero_operacion})' if pg.numero_operacion else '')
@@ -199,14 +241,42 @@ def pdf_cierre_caja(fecha, agencia, resumen, por_cajero, pagos, emitido_por, jor
         filas_det.append(['-', '-', 'Sin pagos registrados en la fecha', '-', '-', '-', _soles(0)])
     el.append(_tabla(filas_det, [26 * mm, 22 * mm, 44 * mm, 30 * mm, 22 * mm, 16 * mm, 20 * mm]))
 
-    el.append(Spacer(1, 14 * mm))
     if jornada:
-        firmantes = [[Image(io.BytesIO(bytes(jornada.firma_caja)),width=40*mm,height=18*mm,kind='proportional'),
-                      Image(io.BytesIO(firma_gerente),width=40*mm,height=18*mm,kind='proportional')],
-                     [str(jornada.responsable), str(jornada.gerente)],
-                     ['Responsable · '+jornada.rendido.astimezone(ZoneInfo('America/Lima')).strftime('%d/%m/%Y %H:%M'),
-                      'Gerencia · '+jornada.aprobado.astimezone(ZoneInfo('America/Lima')).strftime('%d/%m/%Y %H:%M')]]
-        el.append(_tabla(firmantes,[85*mm,85*mm],cabecera=False))
+        el.append(Spacer(1, 6 * mm))
+        el.append(Paragraph('FIRMAS DE RESPONSABILIDAD', SUB))
+        hora_caja = jornada.rendido.astimezone(ZoneInfo('America/Lima')).strftime('%d/%m/%Y %H:%M')
+        hora_gerencia = jornada.aprobado.astimezone(ZoneInfo('America/Lima')).strftime('%d/%m/%Y %H:%M')
+        firma_caja = (Image(io.BytesIO(bytes(jornada.firma_caja)), width=48*mm, height=18*mm, kind='proportional')
+                      if jornada.firma_caja else Paragraph('Firma no disponible', CENTRO))
+        firma_gte = (Image(io.BytesIO(firma_gerente), width=48*mm, height=18*mm, kind='proportional')
+                     if firma_gerente else Paragraph('Firma no disponible', CENTRO))
+
+        def bloque_firma(rol, firma, persona, momento):
+            bloque = Table([
+                [Paragraph(f'<b>{rol}</b>', CENTRO)], [firma],
+                [Paragraph(f'<b>{escape(str(persona))}</b>', CENTRO)],
+                [Paragraph(f'Firma registrada · {momento}', CENTRO)],
+            ], colWidths=[85*mm], rowHeights=[8*mm, 23*mm, 8*mm, 8*mm])
+            bloque.setStyle(TableStyle([
+                ('BACKGROUND', (0, 0), (-1, 0), colors.HexColor('#20334D')),
+                ('TEXTCOLOR', (0, 0), (-1, 0), colors.white),
+                ('BACKGROUND', (0, 1), (-1, -1), colors.HexColor('#F8FAFC')),
+                ('BOX', (0, 0), (-1, -1), .7, colors.HexColor('#CFD8E3')),
+                ('LINEABOVE', (0, 2), (-1, 2), .6, colors.HexColor('#78909C')),
+                ('VALIGN', (0, 0), (-1, -1), 'MIDDLE'),
+                ('LEFTPADDING', (0, 0), (-1, -1), 6), ('RIGHTPADDING', (0, 0), (-1, -1), 6),
+            ]))
+            return bloque
+
+        firmas = Table([[
+            bloque_firma('CAJERO RESPONSABLE', firma_caja, jornada.responsable, hora_caja),
+            bloque_firma('GERENCIA DE SEDE', firma_gte, jornada.gerente or '—', hora_gerencia),
+        ]], colWidths=[90*mm, 90*mm])
+        firmas.setStyle(TableStyle([
+            ('VALIGN', (0, 0), (-1, -1), 'TOP'),
+            ('LEFTPADDING', (0, 0), (-1, -1), 2), ('RIGHTPADDING', (0, 0), (-1, -1), 2),
+        ]))
+        el.append(KeepTogether([firmas]))
         return _construir(el)
     firmas = Table([
         ['______________________________', '______________________________'],
