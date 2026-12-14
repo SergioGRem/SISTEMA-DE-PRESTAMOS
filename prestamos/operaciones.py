@@ -103,9 +103,9 @@ def acta_firmada(jornada):
     """Reemite una sola vez los cierres antiguos con la firma oficial de la empresa."""
     from pypdf import PdfReader
 
-    jornada = JornadaCaja.objects.select_for_update().select_related(
-        'agencia', 'responsable', 'gerente'
-    ).get(pk=jornada.pk)
+    # Bloquea solo la fila de caja: gerente es nullable y PostgreSQL no permite
+    # bloquear la tabla del lado opcional de un LEFT JOIN select_related.
+    jornada = JornadaCaja.objects.select_for_update().get(pk=jornada.pk)
     data = bytes(jornada.acta or b'')
     try:
         texto = '\n'.join(p.extract_text() or '' for p in PdfReader(BytesIO(data)).pages)
@@ -114,7 +114,11 @@ def acta_firmada(jornada):
     if 'GERENCIA DE SEDE' not in texto:
         return data
 
-    data = acta(jornada, jornada.gerente)
+    try:
+        data = acta(jornada, jornada.gerente)
+    except Exception:
+        logger.exception('Error reemitiendo acta de caja id=%s', jornada.pk)
+        raise
     jornada.acta = data
     jornada.save(update_fields=['acta'])
     registrar_evento(
