@@ -538,14 +538,15 @@ def desembolsar(prestamo, usuario):
     j = caja_abierta(ag, fecha, usuario)
     if p.monto > efectivo(j):
         raise ValidationError('Efectivo insuficiente. Solicite una reposición al gerente.')
-    if p.fecha_solicitada != fecha and not Configuracion.obtener().modo_pruebas:
-        raise ValidationError('Cambió la fecha pactada. Revise el contrato antes de entregar.')
     MovimientoCaja.objects.create(jornada=j, prestamo=p, usuario=usuario, monto=-p.monto,
                                    motivo=f'Desembolso del préstamo {p.codigo}')
-    _activar(p, p.fecha_solicitada or fecha)
+    # El contrato presenta fechas propuestas sujetas a confirmación al desembolsar.
+    # La fecha real de entrega y la caja abierta son la fuente del cronograma definitivo.
+    _activar(p, fecha)
     p.save(update_fields=['estado', 'fecha_prestamo', 'cuota_fija'])
     registrar_evento('DESEMBOLSO', usuario=usuario, agencia=ag, entidad='Prestamo',
-                     referencia=p.codigo, detalle=f'Caja {j.pk} · S/ {p.monto}')
+                     referencia=p.codigo,
+                     detalle=f'Caja {j.pk} · S/ {p.monto} · Fecha pactada {p.fecha_solicitada or "—"} · Fecha efectiva {fecha}')
     return p
 
 
