@@ -4,7 +4,8 @@
 {% block contenido %}
 <div class="row g-3">
   <div class="col-lg-4"><div class="card p-3">
-    <h5>{{ cliente.nombre_completo }}</h5>
+    <h5>{{ cliente.nombre_completo }}{% if antecedente_judicial %} <span class="badge text-bg-dark">Cobranza judicial interna</span>{% endif %}</h5>
+    {% if antecedente_judicial %}<div class="alert alert-dark py-2 small">Este cliente tiene un préstamo clasificado para cobranza judicial interna. No implica que se haya presentado una demanda.{% if not config.modo_pruebas %} Las nuevas solicitudes están bloqueadas.{% endif %}</div>{% endif %}
     <dl class="row small mb-0">
       <dt class="col-5">Cupo disponible</dt><dd class="col-7">{{ cliente.cupo_disponible|soles }}</dd>
       <dt class="col-5">{{ cliente.tipo_documento }}</dt><dd class="col-7">{{ cliente.documento }}</dd>

@@ -7,7 +7,7 @@ import calendar
 from dateutil.relativedelta import relativedelta
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_DOWN, ROUND_HALF_UP, Decimal
 
 from django.conf import settings
 from django.core.exceptions import ValidationError
@@ -23,10 +23,18 @@ from .validadores import (BANCOS_VALIDOS, MAX_VUELTO_EFECTIVO, validar_operacion
 
 CENT = Decimal('0.01')
 CERO = Decimal('0.00')
+DECIMA = Decimal('0.10')
+DIAS_MORA_PARA_JUDICIAL_AUTOMATICO = 365
 
 
 def r2(valor):
     return Decimal(valor).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def efectivo_redondeado(monto):
+    """Redondea el importe en efectivo hacia abajo al múltiplo de S/ 0.10."""
+    monto = r2(monto)
+    return (monto / DECIMA).to_integral_value(rounding=ROUND_DOWN) * DECIMA
 
 
 # ---------------------------------------------------------------- fechas
@@ -284,6 +292,42 @@ def puede_enviar_judicial(ec, config=None):
     return config.modo_pruebas or ec.dias_atraso >= config.dias_para_judicial
 
 
+def actualizar_judiciales_automaticos(fecha=None):
+    """Clasifica mora de un año como cobranza judicial interna, sin afirmar demanda."""
+    fecha = fecha or hoy()
+    ids = Prestamo.objects.filter(estado=Prestamo.ACTIVO).values_list('pk', flat=True)
+    actualizados = 0
+    for pk in ids.iterator():
+        with transaction.atomic():
+            prestamo = (Prestamo.objects.select_for_update()
+                        .select_related('cliente', 'agencia')
+                        .prefetch_related('cuotas__detalles', 'pagos__detalles')
+                        .get(pk=pk))
+            if prestamo.estado != Prestamo.ACTIVO:
+                continue
+            ec = estado_cuenta(prestamo, fecha)
+            if not ec.es_moroso or ec.dias_atraso < DIAS_MORA_PARA_JUDICIAL_AUTOMATICO:
+                continue
+            inicio_mora = fecha - timedelta(days=ec.dias_atraso - 1)
+            prestamo.estado = Prestamo.JUDICIAL
+            prestamo.fecha_judicial = fecha
+            prestamo.motivo_judicial = (
+                f'Clasificación automática interna por mora continua desde {inicio_mora:%d/%m/%Y} '
+                f'({ec.dias_atraso} días). No acredita que se haya presentado una demanda.'
+            )
+            prestamo.enviado_judicial_por = None
+            prestamo.save(update_fields=[
+                'estado', 'fecha_judicial', 'motivo_judicial', 'enviado_judicial_por',
+            ])
+            registrar_evento(
+                'PRESTAMO_JUDICIAL_AUTOMATICO', agencia=prestamo.agencia,
+                entidad='Prestamo', referencia=prestamo.codigo,
+                detalle=prestamo.motivo_judicial,
+            )
+            actualizados += 1
+    return actualizados
+
+
 # ---------------------------------------------------------------- préstamos
 
 @transaction.atomic
@@ -308,7 +352,7 @@ def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitad
         raise ValidationError(f'Cupo disponible: S/ {disponible}. Cada préstamo ocupa su importe hasta la cancelación total.')
     if not config.modo_pruebas:
         if cliente.prestamos.filter(fecha_judicial__isnull=False).exists():
-            raise ValidationError('Cliente bloqueado por antecedente de proceso judicial en la empresa.')
+            raise ValidationError('Cliente bloqueado por antecedente de cobranza judicial interna en la empresa.')
         edad_actual = calcular_edad(cliente.fecha_nacimiento, hoy(config))
         if not cliente.empresa and (edad_actual < config.edad_minima or (edad_actual + (int(plazo) / 12.0)) > config.edad_maxima):
             raise ValidationError('La edad del cliente más el plazo del préstamo supera el límite permitido.')
@@ -631,17 +675,22 @@ def registrar_pago(prestamo, monto, medio, usuario, monto_recibido=None,
     numero_operacion = (numero_operacion or '').strip()
     banco = ' '.join((banco or '').split()).upper() if medio == Pago.TRANSFERENCIA else ''
     vuelto = None
+    redondeo_efectivo = CERO
     aviso = None
     if medio == Pago.EFECTIVO:
         if not usuario.agencia_id and not config.modo_pruebas:
             raise ValidationError('Para cobrar efectivo físico en ventanilla, el usuario debe tener una agencia asignada.')
         numero_operacion = ''
+        monto_efectivo = efectivo_redondeado(monto)
+        redondeo_efectivo = monto - monto_efectivo
         if monto_recibido is None:
-            monto_recibido = monto
+            monto_recibido = monto_efectivo
         monto_recibido = r2(monto_recibido)
-        if monto_recibido < monto:
-            raise ValidationError('El efectivo recibido es menor al monto a pagar.')
-        vuelto = monto_recibido - monto
+        if monto_recibido % DECIMA != 0:
+            raise ValidationError('El efectivo recibido debe ser múltiplo de S/ 0.10.')
+        if monto_recibido < monto_efectivo:
+            raise ValidationError(f'El efectivo recibido es menor al importe redondeado (S/ {monto_efectivo}).')
+        vuelto = monto_recibido - monto_efectivo
         if vuelto > MAX_VUELTO_EFECTIVO:
             raise ValidationError(f'El vuelto (S/ {vuelto}) supera el límite máximo permitido (S/ {MAX_VUELTO_EFECTIVO}).')
     elif medio == Pago.YAPE:
@@ -695,6 +744,7 @@ def registrar_pago(prestamo, monto, medio, usuario, monto_recibido=None,
         medio=medio, importe_real_demo=Decimal("1.00") if yape_un_sol else None,
         prepago=prepago, ahorro_interes=ahorro,
         monto_recibido=monto_recibido, vuelto=vuelto,
+        redondeo_efectivo=redondeo_efectivo,
         numero_operacion=numero_operacion, banco=banco, captura=captura,
     )
 

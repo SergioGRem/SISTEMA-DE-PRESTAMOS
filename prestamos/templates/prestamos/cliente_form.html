@@ -16,23 +16,13 @@
     {% include 'prestamos/_errores_form.html' %}
 
 
-    <!-- Bloque superior: DNI + Dígito Verificador (opcional) + Botón Consultar RENIEC -->
+    <!-- Identidad: DNI o RUC de persona natural y consulta automática -->
     <div class="p-3 rounded-3 bg-light border mb-3">
       <div class="row g-2 align-items-start">
-        <div class="col-sm-5">
-          <label class="form-label fw-semibold" for="{{ form.dni.id_for_label }}">DNI (8 dígitos) o RUC (11 dígitos) <span class="text-danger">*</span></label>
+        <div class="col-sm-8">
+          <label class="form-label fw-semibold" for="{{ form.dni.id_for_label }}">DNI (8 dígitos) o RUC de persona natural (11 dígitos) <span class="text-danger">*</span></label>
           {{ form.dni }}
           {% for e in form.dni.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
-        </div>
-        <div class="col-sm-3">
-          <label class="form-label fw-semibold" for="{{ form.digito_verificador.id_for_label }}">
-            Cód. Verif. <span class="text-muted fw-normal small">(opc.)</span>
-          </label>
-          <div class="input-group">
-            <span class="input-group-text fw-bold">-</span>
-            {{ form.digito_verificador }}
-          </div>
-          {% for e in form.digito_verificador.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
         </div>
         <div class="col-sm-4">
           <label class="form-label d-none d-sm-block">&nbsp;</label>
@@ -42,7 +32,7 @@
           </button>
         </div>
       </div>
-      <div class="form-text mt-1">Al ingresar los 8 dígitos se consulta RENIEC automáticamente. El cód. verificador es opcional (si lo escribe, valida el dígito tras el guion del DNI).</div>
+      <div class="form-text mt-1">Al ingresar un DNI de 8 dígitos o un RUC personal que inicia en 10, se consultan automáticamente los datos de identidad asociados al DNI. El RUC se valida y se conserva completo.</div>
       <div id="msg-reniec" class="mt-2"></div>
     </div>
 
@@ -129,7 +119,6 @@
 {% block scripts %}
 <script>
   const dniInp = document.getElementById('id_dni');
-  const dvInp = document.getElementById('id_digito_verificador');
   const btnReniec = document.getElementById('btn-reniec');
   const spnReniec = document.getElementById('spn-reniec');
   const icoReniec = document.getElementById('ico-reniec');
@@ -138,6 +127,13 @@
   const wrapManual = document.getElementById('wrap-editar-manual');
   const chkManual = document.getElementById('chk-editar-manual');
   let ultimoDniConsultado = '';
+
+  function dniParaConsulta(valor) {
+    const doc = (valor || '').trim();
+    if (/^\d{8}$/.test(doc)) return doc;
+    if (/^10\d{9}$/.test(doc)) return doc.slice(2, 10);
+    return '';
+  }
 
   function bloquearNombres(bloq) {
     camposNombre.forEach(el => {
@@ -153,10 +149,10 @@
 
   async function consultarReniec(forzar = false) {
     if (!dniInp || dniInp.disabled) return;
-    const dni = (dniInp.value || '').trim();
-    if (dni.length !== 8 || !/^\d{8}$/.test(dni)) {
+    const dni = dniParaConsulta(dniInp.value);
+    if (!dni) {
       if (forzar) {
-        msgReniec.innerHTML = `<div class="alert alert-warning py-1 px-2 small mb-0"><i class="bi bi-exclamation-circle me-1"></i>Ingrese los 8 dígitos numéricos del DNI para consultar RENIEC.</div>`;
+        msgReniec.innerHTML = `<div class="alert alert-warning py-1 px-2 small mb-0"><i class="bi bi-exclamation-circle me-1"></i>Ingrese un DNI de 8 dígitos o un RUC personal válido de 11 dígitos que inicie en 10.</div>`;
       } else {
         msgReniec.innerHTML = '';
       }
@@ -180,13 +176,11 @@
         document.getElementById('id_nombres').value = d.nombres;
         document.getElementById('id_apellido_paterno').value = d.apellido_paterno;
         document.getElementById('id_apellido_materno').value = d.apellido_materno;
-        if (dvInp && d.digito_verificador) {
-          dvInp.value = d.digito_verificador;
-        }
         bloquearNombres(true);
         chkManual.checked = false;
         wrapManual.classList.remove('d-none');
-        msgReniec.innerHTML = `<div class="alert alert-success py-2 px-3 small mb-0"><i class="bi bi-patch-check-fill me-1"></i><b>Identidad verificada (${d.fuente}):</b> ${d.apellido_paterno} ${d.apellido_materno}, ${d.nombres} · Cód. verificador: <b>${d.digito_verificador}</b></div>`;
+        const tipo = (dniInp.value || '').trim().length === 11 ? 'RUC personal vinculado al DNI' : 'DNI';
+        msgReniec.innerHTML = `<div class="alert alert-success py-2 px-3 small mb-0"><i class="bi bi-patch-check-fill me-1"></i><b>${tipo} consultado (${d.fuente}):</b> ${d.apellido_paterno} ${d.apellido_materno}, ${d.nombres}. Los nombres se completaron automáticamente.</div>`;
       } else {
         bloquearNombres(false);
         wrapManual.classList.add('d-none');
@@ -203,7 +197,7 @@
 
   if (dniInp && !dniInp.disabled) {
     dniInp.addEventListener('input', () => {
-      if ((dniInp.value || '').trim().length === 8) consultarReniec(false);
+      if (dniParaConsulta(dniInp.value)) consultarReniec(false);
     });
     btnReniec.addEventListener('click', () => consultarReniec(true));
   }

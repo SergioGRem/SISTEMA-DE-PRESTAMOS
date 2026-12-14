@@ -10,7 +10,7 @@ from prestamos.models import Agencia, Cliente, Cuota, DetallePago, Notificacion,
 
 
 class Command(BaseCommand):
-    help = 'Tarea diaria automatizada: genera notificaciones/correos de cuotas y opcionalmente exporta respaldo JSON.'
+    help = 'Tarea diaria: clasificación judicial automática por mora anual, avisos y respaldo opcional.'
 
     def add_arguments(self, parser):
         parser.add_argument('--backup-dir', type=str, default='',
@@ -20,8 +20,10 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         fecha = sv.hoy()
+        judiciales = sv.actualizar_judiciales_automaticos(fecha=fecha)
         creadas = sv.generar_notificaciones(fecha=fecha, enviar_correo=not options['sin_correo'])
-        detalle = f'Fecha={fecha:%Y-%m-%d}, avisos_nuevos={creadas}'
+        detalle = (f'Fecha={fecha:%Y-%m-%d}, judiciales_automaticos={judiciales}, '
+                   f'avisos_nuevos={creadas}')
 
         backup_dir = (options['backup_dir'] or '').strip()
         if backup_dir:

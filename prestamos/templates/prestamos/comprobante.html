@@ -25,11 +25,13 @@
     </table>
     <dl class="row small mb-0">
         {% if pago.prepago %}<dt class="col-5">Prepago · Interés descontado</dt><dd class="col-7">{{ pago.ahorro_interes|soles }}</dd>{% endif %}
-      <dt class="col-5">{% if pago.importe_real_demo %}Importe aplicado al préstamo{% else %}Total recibido{% endif %}</dt><dd class="col-7 fw-bold">{{ pago.monto|soles }}</dd>
-      <dt class="col-5">Importe en letras</dt><dd class="col-7 text-uppercase">{{ pago.monto|soles_letras }}</dd>
+      <dt class="col-5">{% if pago.medio == 'EFECTIVO' or pago.importe_real_demo %}Importe aplicado al préstamo{% else %}Total recibido{% endif %}</dt><dd class="col-7 fw-bold">{{ pago.monto|soles }}</dd>
+      {% if pago.medio != 'EFECTIVO' %}<dt class="col-5">Importe en letras</dt><dd class="col-7 text-uppercase">{{ pago.monto|soles_letras }}</dd>{% else %}<dt class="col-5">Importe aplicado en letras</dt><dd class="col-7 text-uppercase">{{ pago.monto|soles_letras }}</dd>{% endif %}
       <dt class="col-5">Medio</dt><dd class="col-7">{{ pago.get_medio_display }}</dd>
       {% if pago.medio == 'EFECTIVO' %}
-        <dt class="col-5">Recibido / vuelto</dt><dd class="col-7">{{ pago.monto_recibido|soles }} / {{ pago.vuelto|soles }}</dd>
+        <dt class="col-5">Efectivo recibido (en letras)</dt><dd class="col-7">{{ pago.efectivo_neto|soles }} · <span class="text-uppercase">{{ pago.efectivo_neto|soles_letras }}</span></dd>
+        {% if pago.redondeo_efectivo > 0 %}<dt class="col-5">Redondeo a favor del cliente</dt><dd class="col-7">{{ pago.redondeo_efectivo|soles }}</dd>{% endif %}
+        <dt class="col-5">Entregó / vuelto</dt><dd class="col-7">{{ pago.monto_recibido|soles }} / {{ pago.vuelto|soles }}</dd>
       {% else %}
         {% if pago.banco %}<dt class="col-5">Banco</dt><dd class="col-7">{{ pago.banco }}</dd>{% endif %}
         <dt class="col-5">N° operación</dt><dd class="col-7">{{ pago.numero_operacion }}</dd>
@@ -50,7 +52,7 @@
     <img src="{% url 'qr_recibo' pago.pk %}" width="160" height="160" alt="Escanea para verificar esta constancia en el sistema">
     <p class="small text-muted mb-0">QR para verificar esta constancia en el sistema. No es el QR de un documento tributario SUNAT.</p>
     <div class="d-flex flex-wrap gap-2 mt-3 no-print">
-      <a class="btn btn-primary" target="_blank" href="{% url 'comprobante_pdf' pago.pk %}">Imprimir ticket (PDF)</a>
+      <a class="btn btn-primary" target="_blank" href="{% url 'comprobante_pdf' pago.pk %}">Imprimir constancia (PDF)</a>
       {% if not pago.anulado %}<a class="btn btn-success" target="_blank" href="{{ whatsapp }}">Enviar por WhatsApp</a>{% endif %}
       <a class="btn btn-outline-dark" target="_blank" href="{{ url_verificacion }}">Verificación QR</a>
       {% if puede_anular %}<a class="btn btn-outline-danger" href="{% url 'pago_anular' pago.pk %}">Anular pago</a>{% endif %}

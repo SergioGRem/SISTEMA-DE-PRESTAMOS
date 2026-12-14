@@ -59,7 +59,7 @@
     <h5 class="mb-3"><i class="bi bi-receipt-cutoff text-primary me-2"></i>Registrar Pago en Ventanilla</h5>
     <form method="post" enctype="multipart/form-data" novalidate id="form-pago"
           data-confirm-title="Confirmar Registro de Pago"
-          data-confirm="¿Confirma registrar este cobro y emitir el comprobante oficial?">{% csrf_token %}
+          data-confirm="¿Confirma registrar este cobro y emitir la constancia de cobranza?">{% csrf_token %}
       {% include 'prestamos/_errores_form.html' %}
       {% if yape_demo and liquidacion < ec.total_adeudado %}
       <div class="alert alert-info small">
@@ -90,13 +90,14 @@
               <span class="input-group-text">S/</span>
               {{ form.monto_recibido }}
             </div>
-            <div class="form-text">Vacío = pago exacto (vuelto máx. S/ 200).</div>
+            <div class="form-text">Vacío = importe exacto redondeado hacia abajo a S/ 0.10. Si recibes más, el sistema calcula el vuelto (máx. S/ 200).</div>
             {% for e in form.monto_recibido.errors %}<div class="text-danger small mt-1">{{ e }}</div>{% endfor %}
           </div>
           <div class="col-md-6">
             <label class="form-label fw-semibold">Vuelto a entregar</label>
             <input class="form-control fw-bold bg-white" id="vuelto" readonly placeholder="Pago exacto">
           </div>
+          <div class="col-12 small text-primary" id="resumen-efectivo" aria-live="polite"></div>
         </div>
       </div>
 
@@ -189,6 +190,7 @@
   const prepago = document.getElementById('id_prepago');
   const recibido = document.getElementById('id_monto_recibido');
   const vuelto = document.getElementById('vuelto');
+  const resumenEfectivo = document.getElementById('resumen-efectivo');
   const formPago = document.getElementById('form-pago');
   const yapeMontoLive = document.getElementById('yape-monto-live');
   const helpOp = document.getElementById('help-operacion');
@@ -231,10 +233,17 @@
   }
 
   function calcularVuelto() {
-    const v = (parseFloat(recibido.value) || 0) - (parseFloat(monto.value) || 0);
-    vuelto.value = recibido.value ? (v >= 0 ? 'S/ ' + v.toFixed(2) : 'Falta S/ ' + (-v).toFixed(2)) : '';
-    vuelto.classList.toggle('text-danger', recibido.value && v < 0);
-    vuelto.classList.toggle('text-success', recibido.value && v >= 0);
+    const importe = parseFloat(monto.value) || 0;
+    const efectivo = Math.floor((importe + 1e-8) * 10) / 10;
+    const ajuste = Math.round((importe - efectivo) * 100) / 100;
+    const entregado = recibido.value ? (parseFloat(recibido.value) || 0) : efectivo;
+    const v = entregado - efectivo;
+    vuelto.value = recibido.value ? (v >= 0 ? 'S/ ' + v.toFixed(2) : 'Falta S/ ' + (-v).toFixed(2)) : 'S/ 0.00';
+    vuelto.classList.toggle('text-danger', v < 0);
+    vuelto.classList.toggle('text-success', v >= 0);
+    if (resumenEfectivo) resumenEfectivo.textContent = medio.value === 'EFECTIVO'
+      ? `Se aplicará S/ ${importe.toFixed(2)} a la deuda; efectivo requerido S/ ${efectivo.toFixed(2)}${ajuste > 0 ? ` (redondeo a favor del cliente: S/ ${ajuste.toFixed(2)})` : ''}.`
+      : '';
   }
 
   let timerSim = null;

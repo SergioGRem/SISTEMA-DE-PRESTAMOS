@@ -264,10 +264,15 @@ def cliente_detalle(request, pk):
     cliente = get_object_or_404(Cliente.objects.select_related('agencia'), pk=pk)
     exigir_sede(request.user, cliente.agencia_id)
     prestamos = cliente.prestamos.all()
+    antecedente_judicial = prestamos.filter(fecha_judicial__isnull=False).exists()
+    config = Configuracion.obtener()
+    bloqueo_judicial = antecedente_judicial and not config.modo_pruebas
     puede_prestar = (cliente.cupo_disponible > 0
-                     and (request.user.es_admin or cliente.agencia_id == request.user.agencia_id))
+                     and (request.user.es_admin or cliente.agencia_id == request.user.agencia_id)
+                     and not bloqueo_judicial)
     return render(request, 'prestamos/cliente_detalle.html', {
         'cliente': cliente, 'prestamos': prestamos, 'puede_prestar': puede_prestar,
+        'antecedente_judicial': antecedente_judicial, 'config': config,
         'edad': sv.calcular_edad(cliente.fecha_nacimiento, sv.hoy()),
     })
 
@@ -458,13 +463,13 @@ def prestamo_judicial(request, pk):
     if request.method == 'POST' and form.is_valid():
         try:
             sv.enviar_a_judicial(p, request.user, form.cleaned_data['motivo'])
-            messages.success(request, f'Préstamo {p.codigo} enviado a proceso judicial.')
+            messages.success(request, f'Préstamo {p.codigo} clasificado para cobranza judicial interna.')
             return redirect('prestamo_detalle', pk)
         except ValidationError as e:
             _error(request, e)
     return render(request, 'prestamos/motivo.html', {
         'form': form, 'p': p, 'ec': sv.estado_cuenta(p),
-        'titulo': f'Enviar a proceso judicial: {p.codigo}', 'boton': 'Enviar a judicial',
+        'titulo': f'Clasificar para cobranza judicial: {p.codigo}', 'boton': 'Clasificar préstamo',
     })
 
 
@@ -577,8 +582,10 @@ def comprobante(request, pk):
     puede_anular = (not pago.anulado and ultimo_vigente and ultimo_vigente.pk == pago.pk
                     and (u.es_admin or es_gerente_sede))
     url_verif = enlace_recibo(request, pago)
-    msg = (f'{pago.emisor["nombre_empresa"]}: pago registrado. Comprobante {pago.numero_comprobante}, '
-           f'S/ {pago.monto} ({pago.get_medio_display()}) el {pago.fecha:%d/%m/%Y}. '
+    importe_recibido = pago.efectivo_neto if pago.medio == Pago.EFECTIVO else pago.monto
+    msg = (f'{pago.emisor["nombre_empresa"]}: pago registrado. Constancia {pago.numero_comprobante}, '
+           f'S/ {importe_recibido} recibido ({pago.get_medio_display()}); '
+           f'S/ {pago.monto} aplicado al préstamo el {pago.fecha:%d/%m/%Y}. '
            f'Saldo pendiente: S/ {pago.saldo_despues}. Verifique: {url_verif}')
     if pago.importe_real_demo:
         msg = (f'Constancia de referencia {pago.numero_comprobante}. Yape recibido S/ {pago.cobrado}. '
@@ -686,12 +693,14 @@ def resumen_pagos(qs):
     """La anulación revierte la imputación, sin presumir un reembolso de Yape."""
     qs = list(qs)
     vigentes = [p for p in qs if not p.anulado]
-    ef = sum((p.monto for p in vigentes if p.medio == Pago.EFECTIVO), Decimal('0.00'))
+    ef = sum((p.efectivo_neto for p in vigentes if p.medio == Pago.EFECTIVO), Decimal('0.00'))
+    redondeo = sum((p.redondeo_efectivo for p in vigentes if p.medio == Pago.EFECTIVO), Decimal('0.00'))
     yp = sum((p.monto for p in vigentes if p.medio == Pago.YAPE), Decimal('0.00'))
     reales = [p for p in qs if p.medio == Pago.YAPE and p.importe_real_demo is not None]
     tr = sum((p.monto for p in vigentes if p.medio == Pago.TRANSFERENCIA), Decimal('0.00'))
     resumen = {
-        'efectivo': ef, 'n_efectivo': sum(1 for p in vigentes if p.medio == Pago.EFECTIVO),
+        'efectivo': ef, 'redondeo_efectivo': redondeo,
+        'n_efectivo': sum(1 for p in vigentes if p.medio == Pago.EFECTIVO),
         'demo': bool(reales) or getattr(settings, 'YAPE_DEMO', False),
         'yape_real': sum((p.cobrado for p in reales), Decimal('0.00')),
         'yape_real_anulado': sum((p.cobrado for p in reales if p.anulado), Decimal('0.00')),
@@ -710,8 +719,9 @@ def resumen_pagos(qs):
                 'yape': Decimal('0.00'), 'transferencia': Decimal('0.00'), 'total': Decimal('0.00'),
             }
         clave = p.medio.lower()
-        mapa_cajeros[uid][clave] += p.monto
-        mapa_cajeros[uid]['total'] += p.monto
+        recaudado = p.efectivo_neto if p.medio == Pago.EFECTIVO else p.monto
+        mapa_cajeros[uid][clave] += recaudado
+        mapa_cajeros[uid]['total'] += recaudado
     return resumen, list(mapa_cajeros.values())
 
 
@@ -846,7 +856,7 @@ def api_cliente_dni(request):
     elif disponible <= 0:
         motivo = 'Cupo de S/ 10 000 agotado.'
     elif antecedente_judicial:
-        motivo = 'Bloqueado por antecedente de proceso judicial en la empresa.'
+        motivo = 'Bloqueado por antecedente de cobranza judicial interna en la empresa.'
     else:
         motivo = f'Cupo disponible: S/ {disponible:,.2f}.'
     return JsonResponse({
@@ -1089,8 +1099,17 @@ def healthcheck(request):
 
 @login_required
 def api_reniec_dni(request):
-    dni = (request.GET.get('dni') or '').strip()
-    existente = Cliente.objects.filter(dni=dni).select_related('agencia').first() if len(dni) == 8 else None
+    documento = (request.GET.get('dni') or '').strip()
+    try:
+        dni = documento_canonico(documento)
+    except ValidationError as e:
+        return JsonResponse({'ok': False, 'ya_registrado': False, 'mensaje': e.messages[0]})
+    if len(dni) != 8:
+        return JsonResponse({
+            'ok': False, 'ya_registrado': False,
+            'mensaje': 'La consulta automática acepta DNI o RUC de persona natural iniciado en 10.',
+        })
+    existente = Cliente.objects.filter(dni=dni).select_related('agencia').first()
     if existente:
         return JsonResponse({
             'ya_registrado': True,

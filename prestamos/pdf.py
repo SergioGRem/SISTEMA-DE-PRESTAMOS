@@ -117,14 +117,19 @@ def pdf_comprobante(pago, url_verificacion=''):
                            ('LINEBELOW', (0, 0), (-1, 0), 0.5, colors.black)]))
     el.append(t)
     el.append(Spacer(1, 2 * mm))
-    etiqueta_total = 'Importe aplicado al préstamo' if pago.importe_real_demo else 'Total recibido'
+    etiqueta_total = ('Importe aplicado al préstamo'
+                      if pago.medio == 'EFECTIVO' or pago.importe_real_demo else 'Total recibido')
     lineas = [f'<b>{etiqueta_total}: {_soles(pago.monto)}</b>',
-              f'Son: {escape(soles_en_letras(pago.monto))}',
+              f'Importe aplicado en letras: {escape(soles_en_letras(pago.monto))}',
               f'Medio de pago: {pago.get_medio_display()}']
     if pago.prepago:
         lineas.append(f'Prepago · Interés descontado: {_soles(pago.ahorro_interes)}')
     if pago.medio == 'EFECTIVO':
-        lineas += [f'Recibido: {_soles(pago.monto_recibido or 0)}', f'Vuelto: {_soles(pago.vuelto or 0)}']
+        lineas += [f'Efectivo ingresado a caja: {_soles(pago.efectivo_neto)}',
+                   f'Efectivo ingresado en letras: {escape(soles_en_letras(pago.efectivo_neto))}']
+        if pago.redondeo_efectivo > 0:
+            lineas.append(f'Redondeo a favor del cliente: {_soles(pago.redondeo_efectivo)}')
+        lineas += [f'Entregó: {_soles(pago.monto_recibido or 0)}', f'Vuelto: {_soles(pago.vuelto or 0)}']
     else:
         if pago.banco:
             lineas.append(f'Banco: {escape(pago.banco)}')
@@ -219,6 +224,7 @@ def pdf_cierre_caja(fecha, agencia, resumen, por_cajero, pagos, emitido_por, jor
     el.append(_tabla([
         ['Medio de pago', 'Operaciones', 'Monto recaudado'],
         ['Efectivo en ventanilla', resumen['n_efectivo'], _soles(resumen['efectivo'])],
+        ['Redondeo a favor de clientes', '', _soles(resumen.get('redondeo_efectivo', 0))],
         ['Yape', resumen['n_yape'], _soles(resumen['yape'])],
         ['Transferencia bancaria', resumen['n_transferencia'], _soles(resumen['transferencia'])],
         ['TOTAL RECAUDADO', resumen['n_total'], _soles(resumen['total'])],

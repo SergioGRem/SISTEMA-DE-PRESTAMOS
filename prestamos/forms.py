@@ -9,9 +9,9 @@ from django.core.files.uploadedfile import InMemoryUploadedFile
 from PIL import Image as PilImage
 
 from .models import Agencia, Cliente, Configuracion, Pago, Prestamo, Usuario
-from .servicios import calcular_edad, hoy
+from .servicios import calcular_edad, efectivo_redondeado, hoy
 from .validadores import (BANCOS_PERU, MAX_VUELTO_EFECTIVO, validar_celular_peru,
-                          validar_digito_verificador_dni, validar_direccion_real,
+                          validar_direccion_real,
                           validar_dni_estricto, validar_nombre_persona,
                           validar_operacion_transferencia, validar_operacion_yape, validar_ruc_sunat)
 
@@ -78,14 +78,6 @@ def documento_canonico(valor):
 
 
 class ClienteForm(BootstrapMixin, forms.ModelForm):
-    digito_verificador = forms.CharField(
-        label='Cód. Verif.',
-        max_length=1,
-        required=False,
-        widget=forms.TextInput(attrs={'maxlength': 1, 'placeholder': 'Opc.', 'style': 'max-width:110px;text-transform:uppercase'}),
-        help_text='Opcional: carácter después del guion en el DNI físico. Si lo ingresa, se valida con Módulo 11 RENIEC.',
-    )
-
     class Meta:
         model = Cliente
         fields = ['dni', 'razon_social', 'dni_representante', 'nombres', 'apellido_paterno', 'apellido_materno', 'fecha_nacimiento',
@@ -98,7 +90,7 @@ class ClienteForm(BootstrapMixin, forms.ModelForm):
             'email': forms.EmailInput(attrs={'placeholder': 'correo@ejemplo.com (opcional)'}),
         }
 
-    field_order = ['dni', 'digito_verificador', 'nombres', 'apellido_paterno', 'apellido_materno',
+    field_order = ['dni', 'nombres', 'apellido_paterno', 'apellido_materno',
                    'fecha_nacimiento', 'celular', 'email', 'direccion', 'agencia']
 
     def __init__(self, *args, usuario=None, **kwargs):
@@ -116,7 +108,6 @@ class ClienteForm(BootstrapMixin, forms.ModelForm):
             # Inmutabilidad de DNI cuando el cliente ya tiene historial crediticio
             self.fields['dni'].disabled = True
             self.fields['dni'].help_text = 'El DNI no se puede modificar porque el cliente ya registra préstamos.'
-            self.fields['digito_verificador'].disabled = True
         self._estilizar()
 
     def clean_dni(self):
@@ -195,18 +186,12 @@ class ClienteForm(BootstrapMixin, forms.ModelForm):
     def clean(self):
         data = super().clean()
         dni = data.get('dni')
-        dv = (data.get('digito_verificador') or '').strip()
         if dni and len(dni) == 11 and dni.startswith('20'):
             for campo in ('razon_social','dni_representante'):
                 if not data.get(campo):
                     self.add_error(campo, 'Obligatorio para un cliente persona jurídica.')
         elif data.get('razon_social') or data.get('dni_representante'):
             self.add_error('razon_social', 'Los datos de representación corresponden a una persona jurídica.')
-        if dni and dv and len(dni) == 8:
-            try:
-                data['digito_verificador'] = validar_digito_verificador_dni(dni, dv)
-            except forms.ValidationError as e:
-                self.add_error('digito_verificador', e)
         return data
 
 
@@ -250,7 +235,7 @@ class PrestamoForm(BootstrapMixin, forms.Form):
             raise forms.ValidationError('El cliente agotó su cupo de S/ 10 000.')
         if not self.config.modo_pruebas and cliente.prestamos.filter(fecha_judicial__isnull=False).exists():
             raise forms.ValidationError(
-                'Cliente bloqueado por antecedente de proceso judicial en la empresa.'
+                'Cliente bloqueado por antecedente de cobranza judicial interna en la empresa.'
             )
         self.cliente = cliente
         return dni
@@ -336,12 +321,15 @@ class PagoForm(BootstrapMixin, forms.Form):
                 self.add_error('medio', 'Para cobrar efectivo físico en ventanilla, el usuario debe tener una agencia asignada.')
             rec = data.get('monto_recibido')
             if rec is not None and monto:
-                if rec < monto:
-                    self.add_error('monto_recibido', 'El efectivo recibido es menor al monto.')
-                elif (rec - monto) > MAX_VUELTO_EFECTIVO:
+                monto_efectivo = efectivo_redondeado(monto)
+                if rec % Decimal('0.10') != 0:
+                    self.add_error('monto_recibido', 'El efectivo recibido debe ser múltiplo de S/ 0.10.')
+                elif rec < monto_efectivo:
+                    self.add_error('monto_recibido', f'El efectivo recibido es menor al importe redondeado (S/ {monto_efectivo:.2f}).')
+                elif (rec - monto_efectivo) > MAX_VUELTO_EFECTIVO:
                     self.add_error(
                         'monto_recibido',
-                        f'El vuelto (S/ {rec - monto:,.2f}) supera la mayor denominación en efectivo (S/ {MAX_VUELTO_EFECTIVO}). Verifique el monto digitado.',
+                        f'El vuelto (S/ {rec - monto_efectivo:,.2f}) supera la mayor denominación en efectivo (S/ {MAX_VUELTO_EFECTIVO}). Verifique el monto digitado.',
                     )
         elif medio == Pago.YAPE:
             from .yape import puente_habilitado

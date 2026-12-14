@@ -63,7 +63,7 @@ def cobros(jornada):
 
 def efectivo(jornada):
     pagos = cobros(jornada).filter(medio=Pago.EFECTIVO, anulado=False)
-    ingresos = sum((p.monto for p in pagos),Decimal('0'))
+    ingresos = sum((p.efectivo_neto for p in pagos),Decimal('0'))
     ajustes = sum((m.monto for m in jornada.movimientos.all()),Decimal('0'))
     return jornada.inicial + ingresos + ajustes
 

@@ -30,8 +30,10 @@
         <dt class="col-5">Fecha de pago</dt><dd class="col-7">{{ pago.fecha|date:"d/m/Y" }}</dd>
         <dt class="col-5">Agencia</dt><dd class="col-7">{{ pago.agencia }}</dd>
         <dt class="col-5">Referencia</dt><dd class="col-7">{{ pago.numero_comprobante }}</dd>
-        <dt class="col-5">{% if pago.importe_real_demo %}Importe aplicado al préstamo{% else %}Total recibido{% endif %}</dt><dd class="col-7 fw-bold">{{ pago.monto|soles }}</dd>
-        <dt class="col-5">Importe en letras</dt><dd class="col-7 text-uppercase">{{ pago.monto|soles_letras }}</dd>
+        <dt class="col-5">{% if pago.medio == 'EFECTIVO' or pago.importe_real_demo %}Importe aplicado al préstamo{% else %}Total recibido{% endif %}</dt><dd class="col-7 fw-bold">{{ pago.monto|soles }}</dd>
+        {% if pago.medio == 'EFECTIVO' %}<dt class="col-5">Efectivo ingresado</dt><dd class="col-7">{{ pago.efectivo_neto|soles }}</dd>
+          {% if pago.redondeo_efectivo > 0 %}<dt class="col-5">Redondeo a favor del cliente</dt><dd class="col-7">{{ pago.redondeo_efectivo|soles }}</dd>{% endif %}
+        {% else %}<dt class="col-5">Importe en letras</dt><dd class="col-7 text-uppercase">{{ pago.monto|soles_letras }}</dd>{% endif %}
         <dt class="col-5">Medio de pago</dt><dd class="col-7">{{ pago.get_medio_display }}</dd>
       </dl>
       <p class="small text-muted mt-3 mb-0">Esta verificación confirma el registro interno de la constancia; no valida un comprobante tributario SUNAT.</p>

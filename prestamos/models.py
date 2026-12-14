@@ -363,6 +363,10 @@ class Pago(models.Model):
     medio = models.CharField(max_length=15, choices=MEDIOS)
     monto_recibido = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     vuelto = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    redondeo_efectivo = models.DecimalField(
+        max_digits=12, decimal_places=2, default=Decimal('0.00'),
+        help_text='Importe descontado del pago en efectivo por redondeo a favor del cliente.',
+    )
     numero_operacion = models.CharField(max_length=30, blank=True, default='')
     banco = models.CharField(max_length=60, blank=True, default='')
     captura = models.ImageField(upload_to='capturas/', null=True, blank=True)
@@ -374,6 +378,15 @@ class Pago(models.Model):
     @property
     def cobrado(self):
         return self.importe_real_demo if self.importe_real_demo is not None else self.monto
+
+    @property
+    def efectivo_neto(self):
+        """Efectivo que realmente ingresó a caja, después de vuelto y redondeo."""
+        if self.medio != self.EFECTIVO:
+            return Decimal('0.00')
+        if self.monto_recibido is not None:
+            return self.monto_recibido - (self.vuelto or Decimal('0.00'))
+        return self.monto - self.redondeo_efectivo
 
     congela_mora = models.BooleanField(
         default=False,
