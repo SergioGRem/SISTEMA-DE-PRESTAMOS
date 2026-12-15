@@ -10,7 +10,8 @@ from django.shortcuts import redirect, render
 from django.utils import timezone
 
 from .auditoria import registrar_evento
-from .models import Agencia, Configuracion, JornadaCaja, MovimientoCaja, Remesa, Usuario
+from .models import (Agencia, Configuracion, JornadaCaja, MovimientoCaja, Remesa,
+                     SaldoInicialTesoreria, Usuario)
 from .permisos import rol_requerido
 
 
@@ -24,11 +25,13 @@ def saldo(sede=None):
     salidas = Remesa.objects.filter(tipo__in=['ENVIO', 'CAJA'], origen=sede).exclude(estado='DEVUELTA')
     neto = total(entradas) - total(salidas)
     if sede is None:
-        return neto + total(Remesa.objects.filter(tipo='CAPITAL', estado='RECIBIDA'))
+        inicial = SaldoInicialTesoreria.objects.filter(codigo='CEN').values_list('saldo', flat=True).first() or Decimal('0.00')
+        return inicial + neto + total(Remesa.objects.filter(tipo='CAPITAL', estado='RECIBIDA'))
+    inicial = SaldoInicialTesoreria.objects.filter(agencia=sede).values_list('saldo', flat=True).first() or Decimal('0.00')
     # Solo las jornadas con entrega trazable participan en la tesorería nueva.
     cajas = JornadaCaja.objects.filter(agencia=sede, remesa__estado='RECIBIDA')
     ajustes = MovimientoCaja.objects.filter(jornada__in=cajas, prestamo__isnull=True)
-    return neto + total(cajas.filter(aprobado__isnull=False), 'contado') - total(ajustes)
+    return inicial + neto + total(cajas.filter(aprobado__isnull=False), 'contado') - total(ajustes)
 
 
 def bloquear(sede):

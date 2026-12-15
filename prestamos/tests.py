@@ -364,6 +364,26 @@ class SistemaPrestamosTests(TestCase):
         self.client.post(url, dict(accion='recibir', id=Remesa.objects.get(referencia='RET-01').pk))
         self.assertEqual((saldo(self.tru), saldo()), (4700, 300))
 
+    def test_saldos_consolidados_se_suman_a_movimientos_nuevos(self):
+        from .models import SaldoInicialTesoreria
+        from .tesoreria import emitir, confirmar, saldo
+
+        SaldoInicialTesoreria.objects.create(
+            codigo='CEN', saldo=Decimal('5000.00'), fecha=self.config.fecha_simulada,
+            motivo='Saldo consolidado de apertura', registrado_por=self.admin,
+        )
+        SaldoInicialTesoreria.objects.create(
+            codigo='TRU', agencia=self.tru, saldo=Decimal('2000.00'),
+            fecha=self.config.fecha_simulada, registrado_por=self.admin,
+        )
+        self.assertEqual((saldo(), saldo(self.tru)), (5000, 2000))
+        r = emitir(self.admin, dict(
+            tipo='ENVIO', destino=self.tru.pk, monto=1000,
+            referencia='TRU-BASE-01', motivo='Prueba de saldo consolidado',
+        ))
+        confirmar(r.pk, self.gerente_tru)
+        self.assertEqual((saldo(), saldo(self.tru)), (4000, 3000))
+
     @override_settings(YAPE_DEMO=True)
     def test_firma_entrega_caja_y_bloqueos(self):
         from .operaciones import efectivo

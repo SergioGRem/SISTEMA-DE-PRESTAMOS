@@ -509,6 +509,28 @@ class Remesa(models.Model):
         ]
 
 
+class SaldoInicialTesoreria(models.Model):
+    """Saldo consolidado al reiniciar historiales sin inventar ingresos de capital."""
+
+    codigo = models.CharField(max_length=3, unique=True, help_text='CEN para central o el código de la sede.')
+    agencia = models.ForeignKey(
+        Agencia, null=True, blank=True, on_delete=models.PROTECT, related_name='saldos_iniciales_tesoreria',
+    )
+    saldo = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0.00'))
+    fecha = models.DateField()
+    motivo = models.CharField(max_length=180, default='Saldo consolidado de apertura')
+    registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    creado = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['codigo']
+        verbose_name = 'Saldo inicial de tesorería'
+        verbose_name_plural = 'Saldos iniciales de tesorería'
+
+    def __str__(self):
+        return f'{self.codigo}: S/ {self.saldo}'
+
+
 class AvisoYape(models.Model):
     numero_operacion = models.CharField(max_length=12, blank=True, default='')
     evento = models.CharField(max_length=64, unique=True)
