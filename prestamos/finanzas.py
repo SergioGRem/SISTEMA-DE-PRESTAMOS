@@ -56,6 +56,23 @@ def distribuir(ec, monto, prepago=False):
     """Devuelve imputaciones y nuevos intereses, sin escribir en la base."""
     if not monto.is_finite() or monto <= 0 or monto > ec.total_adeudado:
         raise ValidationError('El importe debe ser positivo y no superar el saldo programado.')
+    if not ec.es_moroso and not prepago:
+        acumulado = CERO
+        cubre_cuotas_completas = False
+        for info in ec.cuotas:
+            if info.total_pendiente <= 0:
+                continue
+            acumulado = redondear(acumulado + info.total_pendiente)
+            if acumulado == monto:
+                cubre_cuotas_completas = True
+                break
+            if acumulado > monto:
+                break
+        if not cubre_cuotas_completas:
+            raise ValidationError(
+                'Sin cuotas vencidas, el pago debe cubrir una o varias cuotas completas consecutivas. '
+                'Los abonos parciales se admiten cuando existe deuda vencida.'
+            )
     restante = monto
     resultado = {}
     futuros = []
