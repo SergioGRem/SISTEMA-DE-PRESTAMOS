@@ -28,11 +28,11 @@
           <label class="form-label d-none d-sm-block">&nbsp;</label>
           <button type="button" id="btn-reniec" class="btn btn-primary w-100" {% if form.dni.field.disabled %}disabled{% endif %}>
             <span id="spn-reniec" class="spinner-border spinner-border-sm me-1 d-none"></span>
-            <i class="bi bi-search me-1" id="ico-reniec"></i>Consultar RENIEC
+            <i class="bi bi-search me-1" id="ico-reniec"></i><span id="txt-consulta-identidad">Consultar RENIEC</span>
           </button>
         </div>
       </div>
-      <div class="form-text mt-1">Al ingresar un DNI de 8 dígitos o un RUC personal que inicia en 10, se consultan automáticamente los datos de identidad asociados al DNI. El RUC se valida y se conserva completo.</div>
+      <div class="form-text mt-1">El DNI y el RUC personal iniciado en 10 consultan RENIEC. El RUC de empresa iniciado en 20 consulta SUNAT y completa su razón social.</div>
       <div id="msg-reniec" class="mt-2"></div>
     </div>
 
@@ -123,10 +123,14 @@
   const spnReniec = document.getElementById('spn-reniec');
   const icoReniec = document.getElementById('ico-reniec');
   const msgReniec = document.getElementById('msg-reniec');
+  const razonSocialInp = document.getElementById('id_razon_social');
+  const direccionInp = document.getElementById('id_direccion');
+  const textoConsulta = document.getElementById('txt-consulta-identidad');
   const camposNombre = ['id_nombres', 'id_apellido_paterno', 'id_apellido_materno'].map(id => document.getElementById(id));
   const wrapManual = document.getElementById('wrap-editar-manual');
   const chkManual = document.getElementById('chk-editar-manual');
   let ultimoDniConsultado = '';
+  let ultimoRucConsultado = '';
 
   function dniParaConsulta(valor) {
     const doc = (valor || '').trim();
@@ -149,6 +153,7 @@
 
   async function consultarReniec(forzar = false) {
     if (!dniInp || dniInp.disabled) return;
+    textoConsulta.textContent = 'Consultar RENIEC';
     const dni = dniParaConsulta(dniInp.value);
     if (!dni) {
       if (forzar) {
@@ -195,11 +200,55 @@
     }
   }
 
+  async function consultarSunat(forzar = false) {
+    if (!dniInp || dniInp.disabled) return;
+    const ruc = (dniInp.value || '').trim();
+    if (!/^20\d{9}$/.test(ruc)) {
+      if (forzar) msgReniec.innerHTML = '<div class="alert alert-warning py-1 px-2 small mb-0">Ingrese un RUC de empresa válido de 11 dígitos iniciado en 20.</div>';
+      return;
+    }
+    if (!forzar && ruc === ultimoRucConsultado) return;
+    ultimoRucConsultado = ruc;
+    spnReniec.classList.remove('d-none');
+    icoReniec.classList.add('d-none');
+    btnReniec.disabled = true;
+    try {
+      const r = await fetch(`{% url 'api_sunat_ruc' %}?ruc=${encodeURIComponent(ruc)}`);
+      const d = await r.json();
+      if (d.ok) {
+        razonSocialInp.value = d.razon_social || '';
+        if (!direccionInp.value && d.direccion) direccionInp.value = d.direccion;
+        const estado = [d.estado, d.condicion].filter(Boolean).join(' · ');
+        const alertClass = (!d.estado || d.estado === 'ACTIVO') && (!d.condicion || d.condicion === 'HABIDO')
+          ? 'alert-success' : 'alert-warning';
+        const aviso = document.createElement('div');
+        aviso.className = `alert ${alertClass} py-2 px-3 small mb-0`;
+        aviso.textContent = `RUC consultado en SUNAT: ${d.razon_social}${estado ? ` · ${estado}` : ''}. Razón social${d.direccion ? ' y domicilio fiscal' : ''} completados.`;
+        msgReniec.replaceChildren(aviso);
+      } else {
+        const aviso = document.createElement('div');
+        aviso.className = 'alert alert-warning py-1 px-2 small mb-0';
+        aviso.textContent = d.mensaje || 'No se pudo consultar el RUC; puede completar los datos manualmente.';
+        msgReniec.replaceChildren(aviso);
+      }
+    } catch (_) {
+      msgReniec.innerHTML = '<div class="alert alert-secondary py-1 px-2 small mb-0">No se pudo consultar SUNAT; puede completar los datos manualmente.</div>';
+    } finally {
+      spnReniec.classList.add('d-none');
+      icoReniec.classList.remove('d-none');
+      btnReniec.disabled = false;
+    }
+  }
+
   if (dniInp && !dniInp.disabled) {
     dniInp.addEventListener('input', () => {
-      if (dniParaConsulta(dniInp.value)) consultarReniec(false);
+      const valor = dniInp.value.trim();
+      textoConsulta.textContent = /^20\d{9}$/.test(valor) ? 'Consultar SUNAT' : 'Consultar RENIEC';
+      if (dniParaConsulta(valor)) consultarReniec(false);
+      else if (/^20\d{9}$/.test(valor)) consultarSunat(false);
     });
-    btnReniec.addEventListener('click', () => consultarReniec(true));
+    btnReniec.addEventListener('click', () => /^20\d{9}$/.test(dniInp.value.trim())
+      ? consultarSunat(true) : consultarReniec(true));
   }
   function actualizarCliente() {
     const empresa = /^20[0-9]{9}$/.test(dniInp.value.trim());

@@ -111,6 +111,30 @@ class SistemaPrestamosTests(TestCase):
             self.assertEqual(respuesta['Content-Type'], 'application/pdf')
             self.assertTrue(contenido.startswith(b'%PDF'))
 
+    def test_consulta_sunat_ruc20_disponible_para_cajero(self):
+        from unittest.mock import patch
+
+        self.client.force_login(self.cajero_tru)
+        datos = {'ok': True, 'razon_social': 'EMPRESA DE PRUEBA S.A.C.',
+                 'estado': 'ACTIVO', 'condicion': 'HABIDO', 'direccion': 'Av. Ejemplo 123'}
+        with patch('prestamos.views.consultar_sunat_ruc', return_value=datos) as consulta:
+            respuesta = self.client.get(reverse('api_sunat_ruc'), {'ruc': '20559752216'})
+        self.assertEqual(respuesta.status_code, 200)
+        self.assertEqual(respuesta.json()['razon_social'], datos['razon_social'])
+        consulta.assert_called_once_with('20559752216')
+        invalido = self.client.get(reverse('api_sunat_ruc'), {'ruc': '10413918389'})
+        self.assertEqual(invalido.status_code, 400)
+
+    def test_mora_compuesta_acumula_interes_diario_sobre_mora(self):
+        from types import SimpleNamespace
+        from .servicios import mora_compuesta_acumulada
+
+        cuota = SimpleNamespace(fecha_vencimiento=date(2026, 12, 1), monto=Decimal('100.00'))
+        mora = mora_compuesta_acumulada(
+            cuota, date(2026, 12, 3), [], [], [], Decimal('1.00'),
+        )
+        self.assertEqual(mora, Decimal('2.01'))
+
     def test_clasificacion_judicial_automatica_al_acceder(self):
         from django.core.cache import cache
         from django.http import HttpResponse

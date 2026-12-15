@@ -1120,9 +1120,11 @@ def api_reniec_dni(request):
     return JsonResponse(res)
 
 
-@solo_admin
+@login_required
 def api_sunat_ruc(request):
     ruc = (request.GET.get('ruc') or '').strip()
+    if not ruc.startswith('20'):
+        return JsonResponse({'ok': False, 'mensaje': 'Ingrese el RUC de una empresa iniciado en 20.'}, status=400)
     return JsonResponse(consultar_sunat_ruc(ruc))
 
 
