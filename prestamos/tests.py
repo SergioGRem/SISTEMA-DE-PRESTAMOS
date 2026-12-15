@@ -97,6 +97,40 @@ class SistemaPrestamosTests(TestCase):
             self.assertContains(self.client.get(reverse('comprobante', args=[pago.pk])), 'Cobro Yape real')
             self.assertEqual(self.client.get(reverse('yape_pendientes')).json()['avisos'], [])
 
+    def test_vistas_de_boleta_y_factura_en_modo_pruebas(self):
+        self.admin.firma.save('firma_empresa.png', ContentFile(_png_bytes()), save=True)
+        p = self._prestamo_activo('81000011', '1000', 2, sv.hoy())
+        pago = sv.registrar_pago(p, Decimal('100'), Pago.EFECTIVO, self.cajero_tru)
+        self.client.force_login(self.gerente_tru)
+        pagina = self.client.get(reverse('documento_fiscal', args=[pago.pk]))
+        self.assertContains(pagina, 'Ver boleta')
+        self.assertContains(pagina, 'Ver factura')
+        for tipo in ('boleta', 'factura'):
+            respuesta = self.client.get(reverse('documento_fiscal', args=[pago.pk]), {'modelo': tipo})
+            contenido = respuesta.content
+            self.assertEqual(respuesta['Content-Type'], 'application/pdf')
+            self.assertTrue(contenido.startswith(b'%PDF'))
+
+    def test_clasificacion_judicial_automatica_al_acceder(self):
+        from django.core.cache import cache
+        from django.http import HttpResponse
+        from django.test import RequestFactory
+        from unittest.mock import patch
+        from .middleware import ClasificacionJudicialAutomaticaMiddleware
+
+        self.admin.firma.save('firma_empresa.png', ContentFile(_png_bytes()), save=True)
+        fecha_inicio = sv.hoy() - timedelta(days=400)
+        p = self._prestamo_activo('81000012', '1000', 2, fecha_inicio)
+        self.assertGreaterEqual(sv.estado_cuenta(p).dias_atraso, 365)
+        cache.delete(f'clasificacion_judicial_automatica:{sv.hoy().isoformat()}')
+        request = RequestFactory().get('/')
+        request.user = self.admin
+        with patch('prestamos.middleware.sys.argv', ['manage.py']):
+            respuesta = ClasificacionJudicialAutomaticaMiddleware(lambda _: HttpResponse('ok'))(request)
+        self.assertEqual(respuesta.status_code, 200)
+        p.refresh_from_db()
+        self.assertEqual(p.estado, Prestamo.JUDICIAL)
+
     def setUp(self):
         self.config = Configuracion.obtener()
         self.config.tea = Decimal('30.00')

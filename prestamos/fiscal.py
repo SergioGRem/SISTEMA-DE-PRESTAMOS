@@ -13,6 +13,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from .auditoria import registrar_evento
 from .models import Configuracion, DocumentoFiscal, Pago, Usuario
 from .permisos import rol_requerido
+from .pdf import pdf_modelo_cpe
 
 B = '{urn:oasis:names:specification:ubl:schema:xsd:CommonBasicComponents-2}'
 A = '{urn:oasis:names:specification:ubl:schema:xsd:CommonAggregateComponents-2}'
@@ -67,7 +68,15 @@ def documento(request,pk):
         resp=HttpResponse(bytes(fiscal.xml),content_type='application/xml')
         resp['Content-Disposition']=f'attachment; filename="{fiscal.numero}.xml"'
         return resp
-    demo=getattr(settings,'YAPE_DEMO',False)
+    demo = getattr(settings, 'YAPE_DEMO', False) or Configuracion.obtener().modo_pruebas
+    modelo = (request.GET.get('modelo') or '').strip().lower()
+    if demo and request.method == 'GET' and modelo in ('boleta', 'factura'):
+        from .views import enlace_recibo
+        datos = pdf_modelo_cpe(pago, modelo, enlace_recibo(request, pago))
+        resp = HttpResponse(datos, content_type='application/pdf')
+        resp['Content-Disposition'] = f'inline; filename="{modelo.upper()}-{pago.numero_comprobante}.pdf"'
+        resp['Cache-Control'] = 'private, no-store'
+        return resp
     if demo and request.method == 'GET' and request.GET.get('borrador') == '1':
         return HttpResponse(borrador(pago), content_type='application/xml',
                             headers={'Content-Disposition': f'attachment; filename="SIMULACION-{pago.pk}.xml"',

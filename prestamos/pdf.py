@@ -155,6 +155,69 @@ def pdf_comprobante(pago, url_verificacion=''):
     return _construir(el, pagesize=(ancho, alto), margen=4 * mm)
 
 
+def pdf_modelo_cpe(pago, tipo, url_verificacion=''):
+    """Representación térmica de boleta/factura asociada al pago del préstamo."""
+    if tipo not in ('boleta', 'factura'):
+        raise ValueError('Tipo de comprobante de muestra inválido.')
+    emisor = pago.emisor
+    cliente = pago.prestamo.cliente
+    ancho = 80 * mm
+    mono = ParagraphStyle('modelo_mono', parent=NORMAL, fontName='Courier', fontSize=7.2, leading=9)
+    mono_c = ParagraphStyle('modelo_mono_c', parent=mono, alignment=TA_CENTER)
+    mono_r = ParagraphStyle('modelo_mono_r', parent=mono, alignment=2)
+    titulo = 'BOLETA DE VENTA' if tipo == 'boleta' else 'FACTURA'
+    clase = 'DNI' if tipo == 'boleta' else 'RUC'
+    doc_cliente = cliente.dni if tipo == 'boleta' else (cliente.documento if cliente.tipo_documento == 'RUC' else '')
+    nombre = cliente.nombre_completo
+    if tipo == 'factura' and cliente.tipo_documento != 'RUC':
+        nombre = ''
+    el = [
+        Paragraph(f'<b>{escape(emisor["nombre_empresa"])}</b>', mono_c),
+        Paragraph(f'RUC {escape(emisor["ruc"])}', mono_c),
+        Paragraph(escape(emisor.get('direccion', '')), mono_c),
+        Paragraph(f'{escape(pago.agencia.nombre)} · {escape(pago.agencia.direccion)}', mono_c),
+        Spacer(1, 2 * mm),
+        Paragraph(f'<b>{titulo}</b>', mono_c),
+        Paragraph(f'Referencia de pago: {escape(pago.numero_comprobante)}', mono_c),
+        Spacer(1, 2 * mm),
+        Paragraph(f'F. emisión: {pago.fecha:%d/%m/%Y} {pago.fecha_hora_registro:%H:%M}', mono),
+        Paragraph(f'Cliente: {escape(nombre)}', mono),
+        Paragraph(f'{clase}: {escape(doc_cliente or "No registrado")}', mono),
+        Paragraph(f'Dirección: {escape(cliente.direccion or "—")}', mono),
+        Paragraph(f'Préstamo: {escape(pago.prestamo.codigo)}', mono),
+        Paragraph('-' * 48, mono_c),
+        Paragraph('<b>DETALLE DEL PAGO</b>', mono),
+    ]
+    detalles = list(pago.detalles.select_related('cuota').all())
+    if detalles:
+        for d in detalles:
+            el.append(Paragraph(
+                f'Cuota {d.cuota.numero}: capital {_soles(d.capital)} · interés {_soles(d.interes)} · mora {_soles(d.mora)}',
+                mono,
+            ))
+    else:
+        el.append(Paragraph('Abono a préstamo', mono))
+    el.extend([
+        Paragraph('-' * 48, mono_c),
+        Paragraph(f'Capital abonado: {escape(_soles(pago.capital_pagado))}', mono_r),
+        Paragraph(f'Interés: {escape(_soles(pago.interes_pagado))}', mono_r),
+        Paragraph(f'Mora: {escape(_soles(pago.mora_pagada))}', mono_r),
+        Paragraph(f'<b>TOTAL APLICADO: {escape(_soles(pago.monto))}</b>', mono_r),
+        Paragraph(f'Son: {escape(soles_en_letras(pago.monto))}', mono),
+        Paragraph(f'Medio de pago: {escape(pago.get_medio_display())}', mono),
+        Paragraph(f'Atendido por: {escape(str(pago.usuario))}', mono),
+    ])
+    if pago.numero_operacion:
+        el.append(Paragraph(f'N.º de operación: {escape(pago.numero_operacion)}', mono))
+    if pago.anulado:
+        el.append(Paragraph('<b>PAGO ANULADO EN EL SISTEMA</b>', mono_c))
+    if url_verificacion:
+        el.extend([Spacer(1, 2 * mm), _qr_imagen(url_verificacion, 27 * mm),
+                   Paragraph('QR de consulta interna del pago', mono_c)])
+    alto = (100 + 5 * len(detalles)) * mm
+    return _construir(el, pagesize=(ancho, alto), margen=4 * mm)
+
+
 def pdf_cierre_caja(fecha, agencia, resumen, por_cajero, pagos, emitido_por, jornada=None,
                     firma_empresa=None, firmante_empresa=None):
     """Arqueo diario con resumen financiero y firmas legibles para archivo e impresión."""
