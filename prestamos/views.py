@@ -65,6 +65,21 @@ def _qs_base():
             .prefetch_related('pagos', 'cuotas__detalles'))
 
 
+def _excluir_futuros_en_pruebas(qs, fecha):
+    if not Configuracion.obtener().modo_pruebas:
+        return qs
+    return qs.exclude(
+        Q(fecha_prestamo__gt=fecha)
+        | (Q(fecha_prestamo__isnull=True) & Q(fecha_solicitada__gt=fecha))
+    ).exclude(cliente__fecha_sistema__gt=fecha)
+
+
+def _clientes_visibles_en_fecha(qs, fecha):
+    if Configuracion.obtener().modo_pruebas:
+        return qs.filter(Q(fecha_sistema__isnull=True) | Q(fecha_sistema__lte=fecha))
+    return qs
+
+
 def _error(request, e):
     for m in (e.messages if hasattr(e, 'messages') else [str(e)]):
         messages.error(request, m)
@@ -92,7 +107,7 @@ def filtrar_prestamos(request):
     estado = datos.get('estado') or ''
     agencia = datos.get('agencia')
 
-    qs = _qs_base()
+    qs = _excluir_futuros_en_pruebas(_qs_base(), fecha)
     if not u.es_admin:
         qs = qs.filter(Q(agencia_id=u.agencia_id) | Q(estado__in=[Prestamo.ACTIVO, Prestamo.PAGADO, Prestamo.JUDICIAL]))
     if agencia:
@@ -214,7 +229,7 @@ def exportar_excel(request):
 @login_required
 def clientes(request):
     q = request.GET.get('q', '').strip()
-    qs = Cliente.objects.select_related('agencia')
+    qs = _clientes_visibles_en_fecha(Cliente.objects.select_related('agencia'), sv.hoy())
     if q:
         qs = qs.filter(Q(dni__icontains=q) | Q(ruc_personal__icontains=q) | Q(razon_social__icontains=q) | Q(nombres__icontains=q)
                        | Q(apellido_paterno__icontains=q) | Q(apellido_materno__icontains=q))
@@ -235,6 +250,7 @@ def cliente_nuevo(request):
         if not request.user.es_admin:
             cliente.agencia_id = request.user.agencia_id
         cliente.registrado_por = request.user
+        cliente.fecha_sistema = sv.hoy()
         cliente.save()
         registrar_evento('CLIENTE_CREADO', entidad='Cliente', referencia=cliente.dni,
                          detalle=cliente.nombre_completo, request=request)
@@ -245,7 +261,9 @@ def cliente_nuevo(request):
 
 @login_required
 def cliente_editar(request, pk):
-    cliente = get_object_or_404(Cliente, pk=pk)
+    cliente = get_object_or_404(
+        _clientes_visibles_en_fecha(Cliente.objects.all(), sv.hoy()), pk=pk,
+    )
     if not request.user.es_admin and cliente.agencia_id != request.user.agencia_id:
         messages.error(request, 'Solo la agencia del cliente puede editar sus datos.')
         return redirect('cliente_detalle', pk)
@@ -261,9 +279,11 @@ def cliente_editar(request, pk):
 
 @login_required
 def cliente_detalle(request, pk):
-    cliente = get_object_or_404(Cliente.objects.select_related('agencia'), pk=pk)
+    cliente = get_object_or_404(
+        _clientes_visibles_en_fecha(Cliente.objects.select_related('agencia'), sv.hoy()), pk=pk,
+    )
     exigir_sede(request.user, cliente.agencia_id)
-    prestamos = cliente.prestamos.all()
+    prestamos = _excluir_futuros_en_pruebas(cliente.prestamos.all(), sv.hoy())
     antecedente_judicial = prestamos.filter(fecha_judicial__isnull=False).exists()
     config = Configuracion.obtener()
     bloqueo_judicial = antecedente_judicial and not config.modo_pruebas
@@ -317,7 +337,7 @@ def prestamo_nuevo(request):
 
 @login_required
 def prestamo_detalle(request, pk):
-    p = get_object_or_404(_qs_base(), pk=pk)
+    p = get_object_or_404(_excluir_futuros_en_pruebas(_qs_base(), sv.hoy()), pk=pk)
     u = request.user
     if p.estado in (Prestamo.PENDIENTE, Prestamo.RECHAZADO) and not u.es_admin and p.agencia_id != u.agencia_id:
         messages.error(request, 'Las solicitudes no desembolsadas o rechazadas son privadas de su agencia.')
@@ -487,7 +507,7 @@ def revisar_empresa(request, pk):
             anterior = p.empresa_snapshot
             fecha_anterior = p.fecha_tyc
             p.empresa_snapshot = sv.empresa_documental(p)
-            p.fecha_tyc = timezone.now()
+            p.fecha_tyc = sv.fecha_hora_sistema()
             p.tyc_aceptado = True
             p.save(update_fields=['empresa_snapshot', 'fecha_tyc', 'tyc_aceptado'])
             registrar_evento('REVISION_PRESTAMISTA', agencia=p.agencia, entidad='Prestamo',
@@ -536,7 +556,7 @@ def cronograma_pdf(request, pk):
 
 @login_required
 def pago_nuevo(request, pk):
-    p = get_object_or_404(_qs_base(), pk=pk)
+    p = get_object_or_404(_excluir_futuros_en_pruebas(_qs_base(), sv.hoy()), pk=pk)
     from .models import JornadaCaja
     config = Configuracion.obtener()
     if not config.modo_pruebas and (not request.user.agencia_id or not JornadaCaja.objects.filter(
@@ -838,7 +858,9 @@ def api_cliente_dni(request):
     except ValidationError:
         return JsonResponse({'encontrado': False})
     try:
-        cl = Cliente.objects.select_related('agencia').get(dni=dni)
+        cl = _clientes_visibles_en_fecha(
+            Cliente.objects.select_related('agencia'), sv.hoy(),
+        ).get(dni=dni)
     except Cliente.DoesNotExist:
         return JsonResponse({'encontrado': False, 'mensaje': 'DNI no registrado. Cree el cliente primero.'})
     u = request.user
@@ -1109,7 +1131,9 @@ def api_reniec_dni(request):
             'ok': False, 'ya_registrado': False,
             'mensaje': 'La consulta automática acepta DNI o RUC de persona natural iniciado en 10.',
         })
-    existente = Cliente.objects.filter(dni=dni).select_related('agencia').first()
+    existente = _clientes_visibles_en_fecha(
+        Cliente.objects.select_related('agencia'), sv.hoy(),
+    ).filter(dni=dni).first()
     if existente:
         return JsonResponse({
             'ya_registrado': True,

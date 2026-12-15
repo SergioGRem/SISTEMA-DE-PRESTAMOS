@@ -146,7 +146,7 @@ class SistemaPrestamosTests(TestCase):
         fecha_inicio = sv.hoy() - timedelta(days=400)
         p = self._prestamo_activo('81000012', '1000', 2, fecha_inicio)
         self.assertGreaterEqual(sv.estado_cuenta(p).dias_atraso, 365)
-        cache.delete(f'clasificacion_judicial_automatica:{sv.hoy().isoformat()}')
+        cache.delete('clasificacion_judicial_automatica:ultima_fecha')
         request = RequestFactory().get('/')
         request.user = self.admin
         with patch('prestamos.middleware.sys.argv', ['manage.py']):
@@ -154,6 +154,49 @@ class SistemaPrestamosTests(TestCase):
         self.assertEqual(respuesta.status_code, 200)
         p.refresh_from_db()
         self.assertEqual(p.estado, Prestamo.JUDICIAL)
+
+    def test_rebobinar_fecha_de_pruebas_oculta_personas_y_reversa_judicial_automatico(self):
+        from .servicios import actualizar_judiciales_automaticos
+
+        self.admin.firma.save('firma_empresa.png', ContentFile(_png_bytes()), save=True)
+        cliente = self._cliente('81000013')
+        cliente.fecha_sistema = date(2026, 12, 12)
+        cliente.save(update_fields=['fecha_sistema'])
+        self._cliente('81000014')
+
+        self.client.force_login(self.admin)
+        listado = self.client.get(reverse('clientes'))
+        self.assertNotContains(listado, '81000013')
+        self.assertContains(listado, '81000014')
+        self.assertEqual(self.client.get(reverse('cliente_detalle', args=[cliente.pk])).status_code, 404)
+        self.assertFalse(self.client.get(reverse('api_cliente_dni'), {'dni': cliente.dni}).json()['encontrado'])
+
+        self.config.fecha_simulada = date(2026, 12, 12)
+        self.config.save()
+        self.assertContains(self.client.get(reverse('clientes')), '81000013')
+
+        self.config.fecha_simulada = date(2026, 12, 15)
+        self.config.save()
+        prestamo = self._prestamo_activo('81000015', '1000', 2, date(2025, 11, 1))
+        self.assertGreaterEqual(sv.estado_cuenta(prestamo).dias_atraso, 365)
+        self.assertEqual(actualizar_judiciales_automaticos(), 1)
+        prestamo.refresh_from_db()
+        self.assertEqual(prestamo.estado, Prestamo.JUDICIAL)
+
+        self.config.fecha_simulada = date(2025, 11, 30)
+        self.config.save()
+        self.assertEqual(actualizar_judiciales_automaticos(), 1)
+        prestamo.refresh_from_db()
+        self.assertEqual(prestamo.estado, Prestamo.ACTIVO)
+
+    def test_terminos_aceptados_usan_fecha_simulada_aunque_prestamo_use_otra_fecha(self):
+        from django.utils import timezone
+        self.admin.firma.save('firma_empresa.png', ContentFile(_png_bytes()), save=True)
+        cliente = self._cliente('81000016')
+        prestamo = sv.crear_prestamo(
+            cliente, Decimal('1000'), 2, self.cajero_tru, True, date(2026, 12, 1),
+        )
+        self.assertEqual(timezone.localtime(prestamo.fecha_tyc).date(), self.config.fecha_simulada)
 
     def setUp(self):
         self.config = Configuracion.obtener()

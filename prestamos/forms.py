@@ -6,6 +6,7 @@ import io
 from django import forms
 from django.conf import settings
 from django.core.files.uploadedfile import InMemoryUploadedFile
+from django.db.models import Q
 from PIL import Image as PilImage
 
 from .models import Agencia, Cliente, Configuracion, Pago, Prestamo, Usuario
@@ -221,7 +222,12 @@ class PrestamoForm(BootstrapMixin, forms.Form):
     def clean_dni(self):
         dni = documento_canonico(self.cleaned_data['dni'])
         try:
-            cliente = Cliente.objects.select_related('agencia').get(dni=dni)
+            clientes = Cliente.objects.select_related('agencia')
+            if self.config.modo_pruebas:
+                clientes = clientes.filter(
+                    Q(fecha_sistema__isnull=True) | Q(fecha_sistema__lte=hoy(self.config))
+                )
+            cliente = clientes.get(dni=dni)
         except Cliente.DoesNotExist:
             raise forms.ValidationError('No existe un cliente con ese DNI. Regístrelo primero.')
         u = self.usuario

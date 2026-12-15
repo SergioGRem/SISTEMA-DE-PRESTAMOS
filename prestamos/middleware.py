@@ -22,9 +22,12 @@ class ClasificacionJudicialAutomaticaMiddleware:
         if ('test' not in sys.argv and request.method in ('GET', 'HEAD')
                 and getattr(getattr(request, 'user', None), 'is_authenticated', False)):
             from .servicios import hoy, actualizar_judiciales_automaticos
+            from .models import Configuracion
             fecha = hoy()
-            llave = f'clasificacion_judicial_automatica:{fecha.isoformat()}'
-            if cache.add(llave, 'en_proceso', timeout=24 * 60 * 60):
+            llave = 'clasificacion_judicial_automatica:ultima_fecha'
+            clave_fecha = f'{Configuracion.obtener().modo_pruebas}:{fecha.isoformat()}'
+            if cache.get(llave) != clave_fecha:
+                cache.set(llave, clave_fecha, timeout=60 * 60 * 24 * 400)
                 try:
                     actualizar_judiciales_automaticos(fecha=fecha)
                 except Exception:

@@ -54,6 +54,14 @@ def hoy(config=None):
     return timezone.localdate()
 
 
+def fecha_hora_sistema(fecha=None):
+    """Fecha efectiva para documentos, conservando la hora local real de la acción."""
+    config = Configuracion.obtener()
+    fecha = fecha or hoy(config)
+    hora_local = timezone.localtime(timezone.now()).time().replace(tzinfo=None)
+    return timezone.make_aware(datetime.combine(fecha, hora_local))
+
+
 def fin_de_mes(d):
     return date(d.year, d.month, calendar.monthrange(d.year, d.month)[1])
 
@@ -341,8 +349,35 @@ def puede_enviar_judicial(ec, config=None):
 def actualizar_judiciales_automaticos(fecha=None):
     """Clasifica mora de un año como cobranza judicial interna, sin afirmar demanda."""
     fecha = fecha or hoy()
-    ids = Prestamo.objects.filter(estado=Prestamo.ACTIVO).values_list('pk', flat=True)
+    config = Configuracion.obtener()
     actualizados = 0
+    # El reloj de pruebas puede avanzar y retroceder. Solo revertimos registros
+    # automáticos creados por esta regla; clasificaciones manuales conservan autoría.
+    if config.modo_pruebas:
+        automaticos = Prestamo.objects.filter(
+            estado=Prestamo.JUDICIAL,
+            enviado_judicial_por__isnull=True,
+            motivo_judicial__startswith='Clasificación automática interna por mora continua',
+        ).values_list('pk', flat=True)
+        for pk in automaticos.iterator():
+            with transaction.atomic():
+                prestamo = (Prestamo.objects.select_for_update()
+                            .select_related('agencia')
+                            .prefetch_related('cuotas__detalles', 'pagos__detalles')
+                            .get(pk=pk))
+                ec = estado_cuenta(prestamo, fecha)
+                if not ec.es_moroso or ec.dias_atraso < DIAS_MORA_PARA_JUDICIAL_AUTOMATICO:
+                    prestamo.estado = Prestamo.ACTIVO
+                    prestamo.fecha_judicial = None
+                    prestamo.motivo_judicial = ''
+                    prestamo.save(update_fields=['estado', 'fecha_judicial', 'motivo_judicial'])
+                    registrar_evento(
+                        'PRESTAMO_JUDICIAL_REVERTIDO_PRUEBAS', agencia=prestamo.agencia,
+                        entidad='Prestamo', referencia=prestamo.codigo,
+                        detalle=f'Reclasificación automática revertida por fecha simulada {fecha:%d/%m/%Y}.',
+                    )
+                    actualizados += 1
+    ids = Prestamo.objects.filter(estado=Prestamo.ACTIVO).values_list('pk', flat=True)
     for pk in ids.iterator():
         with transaction.atomic():
             prestamo = (Prestamo.objects.select_for_update()
@@ -405,12 +440,10 @@ def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitad
     agencia = Agencia.objects.select_for_update().get(pk=cliente.agencia_id)
     agencia.ultimo_prestamo += 1
     agencia.save(update_fields=['ultimo_prestamo'])
-    fecha_tyc = timezone.now()
-    if config.modo_pruebas and fecha_solicitada:
-        # Los documentos de una prueba usan la fecha del caso elegido; fecha_registro
-        # conserva por separado la marca de tiempo real de auditoría.
-        hora_local = timezone.localtime(fecha_tyc).time().replace(tzinfo=None)
-        fecha_tyc = timezone.make_aware(datetime.combine(fecha_solicitada, hora_local))
+    fecha_efectiva = (fecha_solicitada or hoy(config)) if config.modo_pruebas else timezone.localdate()
+    # La aceptación ocurre en la fecha simulada actual, aunque el caso del préstamo
+    # use otra fecha pactada seleccionada en el formulario.
+    fecha_tyc = fecha_hora_sistema(hoy(config))
     p = Prestamo.objects.create(
         codigo=f'{agencia.codigo}-P{agencia.ultimo_prestamo:06d}',
         cliente=cliente,
@@ -423,7 +456,7 @@ def crear_prestamo(cliente, monto, plazo, usuario, tyc_aceptado, fecha_solicitad
         # Los nuevos préstamos usan intervalos exactos. ``mes_calendario`` queda
         # reservado para conservar cronogramas históricos ya pactados.
         dias_entre_cuotas=config.dias_entre_cuotas, mes_calendario=False,
-        fecha_solicitada=fecha_solicitada if config.modo_pruebas else None,
+        fecha_solicitada=fecha_efectiva if config.modo_pruebas else None,
         tyc_aceptado=True, requiere_ejemplar=requiere_ejemplar,
         fecha_tyc=fecha_tyc,
         tyc_texto='\n\n'.join(filter(None, [

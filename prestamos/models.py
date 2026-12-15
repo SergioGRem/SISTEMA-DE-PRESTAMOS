@@ -7,6 +7,7 @@ from django.core.cache import cache
 from django.core.validators import MinValueValidator, RegexValidator
 from django.db import models
 from django.db.models import Q
+from django.utils import timezone
 
 dni_validator = RegexValidator(r'^\d{8}$', 'El DNI debe tener exactamente 8 dígitos.')
 celular_validator = RegexValidator(r'^9\d{8}$', 'El celular debe tener 9 dígitos y empezar con 9.')
@@ -180,13 +181,25 @@ class Cliente(models.Model):
     registrado_por = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT,
                                        related_name='clientes_registrados')
     fecha_registro = models.DateTimeField(auto_now_add=True)
+    fecha_sistema = models.DateField(
+        null=True, blank=True,
+        help_text='Fecha efectiva para la visibilidad de este registro en modo pruebas. La auditoría real queda en fecha_registro.',
+    )
 
     class Meta:
         ordering = ['apellido_paterno', 'apellido_materno', 'nombres']
 
     @property
     def cupo_ocupado(self):
-        return self.prestamos.filter(estado__in=Prestamo.ESTADOS_ABIERTOS).aggregate(
+        prestamos = self.prestamos.filter(estado__in=Prestamo.ESTADOS_ABIERTOS)
+        config = Configuracion.obtener()
+        if config.modo_pruebas:
+            fecha = config.fecha_simulada or timezone.localdate()
+            prestamos = prestamos.exclude(
+                Q(fecha_prestamo__gt=fecha)
+                | (Q(fecha_prestamo__isnull=True) & Q(fecha_solicitada__gt=fecha))
+            )
+        return prestamos.aggregate(
             total=models.Sum('monto', default=Decimal('0.00')))['total']
 
     @property
